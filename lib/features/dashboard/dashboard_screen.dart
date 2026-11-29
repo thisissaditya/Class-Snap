@@ -4,6 +4,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
+import '../../app.dart';
 import '../../core/database/models/subject.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
@@ -28,6 +29,26 @@ class DashboardScreen extends ConsumerWidget {
       body: SafeArea(
         child: Stack(
           children: [
+            // Subtle, restrained ambient glow (top-right) for depth
+            Positioned(
+              top: -90,
+              right: -70,
+              child: IgnorePointer(
+                child: Container(
+                  width: 240,
+                  height: 240,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        AppColors.indigo.withValues(alpha: isDark ? 0.10 : 0.07),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             CustomScrollView(
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
@@ -55,6 +76,18 @@ class DashboardScreen extends ConsumerWidget {
                             ],
                           ),
                         ),
+                        _HeaderIconButton(
+                          icon: isDark
+                              ? Icons.light_mode_outlined
+                              : Icons.dark_mode_outlined,
+                          tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            ref.read(themeModeProvider.notifier).state =
+                                isDark ? ThemeMode.light : ThemeMode.dark;
+                          },
+                        ),
+                        const SizedBox(width: 8),
                         _HeaderIconButton(
                           icon: Icons.search_rounded,
                           tooltip: 'Offline OCR Search (Phase 2)',
