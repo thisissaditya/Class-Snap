@@ -1,0 +1,74 @@
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
+
+/// Manages app-private media directories inside `{ApplicationDocumentsDirectory}/app_vault/`.
+///
+/// Ensures lecture slides stay completely isolated from the device's personal
+/// photo gallery and stores relative paths in SQLite for portable ZIP backups.
+class LocalFileService {
+  LocalFileService._();
+  static final LocalFileService instance = LocalFileService._();
+
+  static const _vaultDirName = 'app_vault';
+  static const _uuid = Uuid();
+
+  Directory? _vaultDir;
+
+  Future<Directory> get vaultDirectory async {
+    if (_vaultDir != null) return _vaultDir!;
+    final docsDir = await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(docsDir.path, _vaultDirName));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    _vaultDir = dir;
+    return dir;
+  }
+
+  /// Resolves a SQLite-stored relative path (e.g. `subjects/sub_1/slides/slide_abc.jpg`)
+  /// into an absolute [File] inside `app_vault/`.
+  Future<File> resolveRelativeFile(String relPath) async {
+    final vault = await vaultDirectory;
+    return File(p.join(vault.path, relPath));
+  }
+
+  /// Copies/saves a captured JPEG into `app_vault/subjects/sub_{subjectId}/slides/`
+  /// and returns its portable relative path.
+  Future<String> saveSlideImage({
+    required int subjectId,
+    required File sourceFile,
+  }) async {
+    final vault = await vaultDirectory;
+    final relDir = p.join('subjects', 'sub_$subjectId', 'slides');
+    final absDir = Directory(p.join(vault.path, relDir));
+    if (!await absDir.exists()) {
+      await absDir.create(recursive: true);
+    }
+
+    final fileName = 'slide_${_uuid.v4()}.jpg';
+    final relPath = p.join(relDir, fileName);
+    final destFile = File(p.join(vault.path, relPath));
+    await sourceFile.copy(destFile.path);
+    return relPath;
+  }
+
+  /// Deletes a single slide image file safely if it exists.
+  Future<void> deleteRelativeFile(String? relPath) async {
+    if (relPath == null || relPath.isEmpty) return;
+    final file = await resolveRelativeFile(relPath);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+
+  /// Deletes the entire `sub_{subjectId}` directory when a subject is removed.
+  Future<void> deleteSubjectFolder(int subjectId) async {
+    final vault = await vaultDirectory;
+    final subjectDir = Directory(p.join(vault.path, 'subjects', 'sub_$subjectId'));
+    if (await subjectDir.exists()) {
+      await subjectDir.delete(recursive: true);
+    }
+  }
+}

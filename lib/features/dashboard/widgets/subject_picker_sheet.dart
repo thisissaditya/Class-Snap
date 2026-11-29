@@ -1,0 +1,341 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/database/models/subject.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_motion.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_typography.dart';
+import '../providers/subjects_provider.dart';
+
+/// Screen 3: Quick Subject Picker Bottom Sheet with inline "+ New Subject".
+class SubjectPickerSheet extends ConsumerStatefulWidget {
+  const SubjectPickerSheet({
+    super.key,
+    this.activeSubjectId,
+    this.onSubjectSelected,
+  });
+
+  final int? activeSubjectId;
+  final ValueChanged<Subject>? onSubjectSelected;
+
+  static Future<Subject?> show(
+    BuildContext context, {
+    int? activeSubjectId,
+  }) {
+    return showModalBottomSheet<Subject>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.darkSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppTheme.sheetRadius),
+        ),
+        side: BorderSide(color: AppColors.darkBorder, width: 1),
+      ),
+      builder: (_) => SubjectPickerSheet(activeSubjectId: activeSubjectId),
+    );
+  }
+
+  @override
+  ConsumerState<SubjectPickerSheet> createState() => _SubjectPickerSheetState();
+}
+
+class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
+  final _nameController = TextEditingController();
+  int _selectedColorIdx = 0;
+  bool _creating = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleCreate() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty || _creating) return;
+
+    setState(() => _creating = true);
+    HapticFeedback.mediumImpact();
+
+    final created = await ref.read(subjectsProvider.notifier).createSubject(
+          name: name,
+          colorHex: AppColors.subjectPaletteHex[_selectedColorIdx],
+        );
+
+    if (!mounted) return;
+    _nameController.clear();
+    setState(() => _creating = false);
+
+    if (widget.onSubjectSelected != null) {
+      widget.onSubjectSelected!(created);
+    } else {
+      Navigator.of(context).pop(created);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subjectsAsync = ref.watch(subjectsProvider);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Drag handle
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.darkBorder,
+                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'Select Subject Folder',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Slides snap straight into the active folder.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+
+          // 2-column grid of Subject pills
+          subjectsAsync.when(
+            loading: () => const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+            error: (e, _) => Text('Error loading subjects: $e'),
+            data: (subjects) {
+              if (subjects.isEmpty) {
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.darkCanvas,
+                    borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+                    border: Border.all(color: AppColors.darkBorder),
+                  ),
+                  child: Text(
+                    'No subjects yet — create your first subject below.',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                );
+              }
+
+              return ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  itemCount: subjects.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 2.7,
+                  ),
+                  itemBuilder: (context, idx) {
+                    final subject = subjects[idx];
+                    final isActive = subject.id == widget.activeSubjectId;
+                    final accent = AppColors.fromHex(subject.colorHex);
+
+                    return SpringTactile(
+                      onTap: () {
+                        ref.read(selectedSubjectIdProvider.notifier).state =
+                            subject.id;
+                        if (widget.onSubjectSelected != null) {
+                          widget.onSubjectSelected!(subject);
+                        } else {
+                          Navigator.of(context).pop(subject);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? accent.withValues(alpha: 0.14)
+                              : AppColors.darkCanvas,
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.innerTileRadius),
+                          border: Border.all(
+                            color: isActive ? accent : AppColors.darkBorder,
+                            width: isActive ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    subject.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(fontSize: 13),
+                                  ),
+                                  Text(
+                                    '${subject.slideCount} slides',
+                                    style: AppTypography.tabular(
+                                      Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(fontSize: 10),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (isActive)
+                              Icon(
+                                Icons.check_circle_rounded,
+                                color: accent,
+                                size: 18,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 18),
+          const Divider(height: 1, color: AppColors.darkBorder),
+          const SizedBox(height: 16),
+
+          // Inline "+ New Subject" row + 5 accent color circles
+          Text(
+            '+ New Subject',
+            style: Theme.of(context)
+                .textTheme
+                .labelLarge
+                ?.copyWith(color: AppColors.indigo),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _nameController,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _handleCreate(),
+                  style: Theme.of(context).textTheme.bodyLarge,
+                  decoration: InputDecoration(
+                    hintText: 'e.g. Operating Systems',
+                    hintStyle: Theme.of(context).textTheme.bodyMedium,
+                    filled: true,
+                    fillColor: AppColors.darkCanvas,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.innerTileRadius),
+                      borderSide: const BorderSide(color: AppColors.darkBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.innerTileRadius),
+                      borderSide: const BorderSide(color: AppColors.darkBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.innerTileRadius),
+                      borderSide: const BorderSide(color: AppColors.indigo),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SpringTactile(
+                onTap: _handleCreate,
+                child: Container(
+                  height: 46,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: AppColors.indigo,
+                    borderRadius:
+                        BorderRadius.circular(AppTheme.innerTileRadius),
+                  ),
+                  child: Center(
+                    child: _creating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text(
+                            'Add',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: List.generate(AppColors.subjectPalette.length, (i) {
+              final color = AppColors.subjectPalette[i];
+              final selected = i == _selectedColorIdx;
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _selectedColorIdx = i);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  margin: const EdgeInsets.only(right: 12),
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: selected
+                        ? Border.all(color: Colors.white, width: 2.5)
+                        : null,
+                  ),
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}

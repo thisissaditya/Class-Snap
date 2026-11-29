@@ -1,0 +1,96 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'core/theme/app_motion.dart';
+import 'core/theme/app_theme.dart';
+import 'features/camera/camera_screen.dart';
+import 'features/dashboard/dashboard_screen.dart';
+import 'features/folder_detail/folder_detail_screen.dart';
+import 'features/slide_viewer/slide_viewer_screen.dart';
+
+final _router = GoRouter(
+  initialLocation: '/',
+  routes: [
+    GoRoute(
+      path: '/',
+      pageBuilder: (context, state) => _fadeSlidePage(
+        key: state.pageKey,
+        child: const DashboardScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/camera',
+      pageBuilder: (context, state) => _fadeSlidePage(
+        key: state.pageKey,
+        child: const CameraScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/folder/:subjectId',
+      pageBuilder: (context, state) {
+        final subjectId = int.parse(state.pathParameters['subjectId']!);
+        return _fadeSlidePage(
+          key: state.pageKey,
+          child: FolderDetailScreen(subjectId: subjectId),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/viewer/:subjectId',
+      pageBuilder: (context, state) {
+        final subjectId = int.parse(state.pathParameters['subjectId']!);
+        final initialIndex = (state.extra as int?) ?? 0;
+        return _fadeSlidePage(
+          key: state.pageKey,
+          child: SlideViewerScreen(
+            subjectId: subjectId,
+            initialIndex: initialIndex,
+          ),
+        );
+      },
+    ),
+  ],
+);
+
+CustomTransitionPage<void> _fadeSlidePage({
+  required LocalKey key,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: key,
+    transitionDuration: AppMotion.heroTransition,
+    reverseTransitionDuration: AppMotion.heroTransition,
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: AppMotion.easeOutCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.03),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class ClassShutterApp extends StatelessWidget {
+  const ClassShutterApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp.router(
+      title: 'Class Shutter',
+      debugShowCheckedModeBanner: false,
+      themeMode: ThemeMode.dark,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      routerConfig: _router,
+    );
+  }
+}

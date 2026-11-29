@@ -1,0 +1,324 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:photo_view/photo_view.dart';
+import 'package:photo_view/photo_view_gallery.dart';
+import '../../core/database/models/slide_item.dart';
+import '../../core/storage/local_file_service.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_typography.dart';
+import '../folder_detail/providers/slides_provider.dart';
+
+/// Screen 5: Full-Screen Slide Viewer + Collapsible Context Note & Audio Drawer.
+class SlideViewerScreen extends ConsumerStatefulWidget {
+  const SlideViewerScreen({
+    super.key,
+    required this.subjectId,
+    this.initialIndex = 0,
+  });
+
+  final int subjectId;
+  final int initialIndex;
+
+  @override
+  ConsumerState<SlideViewerScreen> createState() => _SlideViewerScreenState();
+}
+
+class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
+  late final PageController _pageController;
+  late int _currentIndex;
+  bool _drawerExpanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slidesAsync = ref.watch(slidesBySubjectProvider(widget.subjectId));
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: slidesAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error: $e')),
+        data: (slides) {
+          if (slides.isEmpty) {
+            return Center(
+              child: TextButton(
+                onPressed: () => context.pop(),
+                child: const Text('No slides remaining — Go back'),
+              ),
+            );
+          }
+
+          final safeIdx = _currentIndex.clamp(0, slides.length - 1);
+          final currentSlide = slides[safeIdx];
+
+          return Stack(
+            children: [
+              // Pinch-Zoom PhotoViewGallery
+              PhotoViewGallery.builder(
+                pageController: _pageController,
+                itemCount: slides.length,
+                onPageChanged: (idx) {
+                  setState(() => _currentIndex = idx);
+                },
+                builder: (context, idx) {
+                  final slide = slides[idx];
+                  return PhotoViewGalleryPageOptions.customChild(
+                    minScale: PhotoViewComputedScale.contained,
+                    maxScale: PhotoViewComputedScale.covered * 3.5,
+                    heroAttributes: PhotoViewHeroAttributes(
+                      tag: 'slide_${slide.id ?? idx}',
+                    ),
+                    child: FutureBuilder<File>(
+                      future: LocalFileService.instance
+                          .resolveRelativeFile(slide.imageRelPath),
+                      builder: (context, snap) {
+                        final file = snap.data;
+                        if (file == null || !file.existsSync()) {
+                          return const Center(
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              color: AppColors.darkTextMuted,
+                              size: 48,
+                            ),
+                          );
+                        }
+                        return Center(child: Image.file(file));
+                      },
+                    ),
+                  );
+                },
+              ),
+
+              // Top Translucent Overlay
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 10,
+                left: 16,
+                right: 16,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.frostedGlassDark,
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        onPressed: () => context.pop(),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${safeIdx + 1} / ${slides.length}',
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Straighten (Phase 2)',
+                        icon: const Icon(
+                          Icons.crop_rotate_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content:
+                                  Text('Back-Bench Straightener unlocks in Phase 2'),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Delete Slide',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: AppColors.coral,
+                          size: 20,
+                        ),
+                        onPressed: () =>
+                            _confirmDelete(context, currentSlide),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Bottom Collapsible Context Sheet
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: MediaQuery.paddingOf(context).bottom + 12,
+                child: AnimatedContainer(
+                  duration: AppMotion.heroTransition,
+                  curve: AppMotion.easeOutCubic,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.frostedGlassDark,
+                    borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _drawerExpanded = !_drawerExpanded);
+                        },
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                currentSlide.topicLabel.isEmpty
+                                    ? 'Tap to add topic title'
+                                    : currentSlide.topicLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(
+                                Icons.edit_outlined,
+                                color: AppColors.indigo,
+                                size: 18,
+                              ),
+                              onPressed: () =>
+                                  _editTopicDialog(context, currentSlide),
+                            ),
+                            Icon(
+                              _drawerExpanded
+                                  ? Icons.keyboard_arrow_down_rounded
+                                  : Icons.keyboard_arrow_up_rounded,
+                              color: Colors.white70,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_drawerExpanded) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          currentSlide.noteText.isEmpty
+                              ? 'No sticky note yet (Context Notes & 15s Audio Memos unlock in Phase 3).'
+                              : currentSlide.noteText,
+                          style: const TextStyle(
+                            color: AppColors.darkTextMuted,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _editTopicDialog(BuildContext context, SlideItem slide) async {
+    final controller = TextEditingController(text: slide.topicLabel);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.darkSurface,
+        title: const Text('Topic Title'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'e.g. Deadlock Prevention'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              ref
+                  .read(slidesBySubjectProvider(widget.subjectId).notifier)
+                  .updateTopicLabel(slide, controller.text);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context, SlideItem slide) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.darkSurface,
+        title: const Text('Delete Slide?'),
+        content: const Text(
+          'This removes the slide from your private offline vault.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && mounted) {
+      await ref
+          .read(slidesBySubjectProvider(widget.subjectId).notifier)
+          .deleteSlide(slide);
+    }
+  }
+}
