@@ -496,6 +496,29 @@ class _SlideThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (relPath.startsWith('demo://')) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              AppColors.indigo.withValues(alpha: 0.25),
+              AppColors.darkSurfaceElevated,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.darkBorder),
+        ),
+        child: const Icon(
+          Icons.slideshow_rounded,
+          size: 22,
+          color: AppColors.indigo,
+        ),
+      );
+    }
     return FutureBuilder<File>(
       future: LocalFileService.instance.resolveRelativeFile(relPath),
       builder: (context, snapshot) {

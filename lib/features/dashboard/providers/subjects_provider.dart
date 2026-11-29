@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/db_helper.dart';
 import '../../../core/database/models/subject.dart';
@@ -16,9 +17,50 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
   final _db = DbHelper.instance;
   final _files = LocalFileService.instance;
 
+  final List<Subject> _webPreviewSubjects = [
+    const Subject(
+      id: 1,
+      name: 'Operating Systems',
+      colorHex: '#6366F1',
+      iconKey: 'code',
+      createdAt: 1,
+      slideCount: 24,
+      masteredCount: 17,
+    ),
+    const Subject(
+      id: 2,
+      name: 'DBMS',
+      colorHex: '#10B981',
+      iconKey: 'db',
+      createdAt: 2,
+      slideCount: 18,
+      masteredCount: 12,
+    ),
+    const Subject(
+      id: 3,
+      name: 'Computer Networks',
+      colorHex: '#06B6D4',
+      iconKey: 'network',
+      createdAt: 3,
+      slideCount: 15,
+      masteredCount: 6,
+    ),
+    const Subject(
+      id: 4,
+      name: 'Discrete Math',
+      colorHex: '#F59E0B',
+      iconKey: 'math',
+      createdAt: 4,
+      slideCount: 11,
+      masteredCount: 9,
+    ),
+  ];
+
   @override
   Future<List<Subject>> build() async {
-    final subjects = await _db.getSubjectsWithStats();
+    final subjects = kIsWeb
+        ? List<Subject>.from(_webPreviewSubjects)
+        : await _db.getSubjectsWithStats();
     // Auto-select first subject if none is selected yet
     if (subjects.isNotEmpty && ref.read(selectedSubjectIdProvider) == null) {
       Future.microtask(() {
@@ -29,6 +71,10 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
   }
 
   Future<void> refresh() async {
+    if (kIsWeb) {
+      state = AsyncData(List<Subject>.from(_webPreviewSubjects));
+      return;
+    }
     state = const AsyncLoading();
     state = AsyncData(await _db.getSubjectsWithStats());
   }
@@ -38,6 +84,20 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
     required String colorHex,
     String iconKey = 'book',
   }) async {
+    if (kIsWeb) {
+      final created = Subject(
+        id: _webPreviewSubjects.length + 1,
+        name: name.trim(),
+        colorHex: colorHex,
+        iconKey: iconKey,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      _webPreviewSubjects.add(created);
+      ref.read(selectedSubjectIdProvider.notifier).state = created.id;
+      await refresh();
+      return created;
+    }
+
     final subject = Subject(
       name: name.trim(),
       colorHex: colorHex,
@@ -53,11 +113,32 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
   Future<void> renameSubject(Subject subject, String newName) async {
     final trimmed = newName.trim();
     if (trimmed.isEmpty) return;
+    if (kIsWeb) {
+      final idx = _webPreviewSubjects.indexWhere((s) => s.id == subject.id);
+      if (idx != -1) {
+        _webPreviewSubjects[idx] =
+            _webPreviewSubjects[idx].copyWith(name: trimmed);
+      }
+      await refresh();
+      return;
+    }
     await _db.updateSubject(subject.copyWith(name: trimmed));
     await refresh();
   }
 
   Future<void> deleteSubject(int subjectId) async {
+    if (kIsWeb) {
+      _webPreviewSubjects.removeWhere((s) => s.id == subjectId);
+      if (ref.read(selectedSubjectIdProvider) == subjectId) {
+        ref.read(selectedSubjectIdProvider.notifier).state =
+            _webPreviewSubjects.isNotEmpty
+                ? _webPreviewSubjects.first.id
+                : null;
+      }
+      await refresh();
+      return;
+    }
+
     await _db.deleteSubject(subjectId);
     await _files.deleteSubjectFolder(subjectId);
     final remaining = await _db.getSubjectsWithStats();

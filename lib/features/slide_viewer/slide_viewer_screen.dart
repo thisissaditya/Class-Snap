@@ -85,7 +85,39 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                     heroAttributes: PhotoViewHeroAttributes(
                       tag: 'slide_${slide.id ?? idx}',
                     ),
-                    child: FutureBuilder<File>(
+                    child: slide.imageRelPath.startsWith('demo://')
+                        ? Center(
+                            child: Container(
+                              margin: const EdgeInsets.all(24),
+                              padding: const EdgeInsets.all(28),
+                              decoration: BoxDecoration(
+                                color: AppColors.darkSurface,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: AppColors.darkBorder),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.slideshow_rounded,
+                                    size: 56,
+                                    color: AppColors.indigo,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    slide.topicLabel.isNotEmpty
+                                        ? slide.topicLabel
+                                        : 'Demo Lecture Slide',
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : FutureBuilder<File>(
                       future: LocalFileService.instance
                           .resolveRelativeFile(slide.imageRelPath),
                       builder: (context, snap) {

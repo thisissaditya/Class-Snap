@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/db_helper.dart';
 import '../../../core/database/models/slide_item.dart';
@@ -12,12 +13,53 @@ final slidesBySubjectProvider = AsyncNotifierProvider.family<
 );
 
 class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> {
+  final List<SlideItem> _webPreviewSlides = [];
+
   @override
   Future<List<SlideItem>> build(int arg) async {
+    if (kIsWeb) {
+      if (_webPreviewSlides.isEmpty) {
+        _webPreviewSlides.addAll([
+          SlideItem(
+            id: 1,
+            subjectId: arg,
+            topicLabel: 'Deadlock Prevention & Banker\'s Algorithm',
+            imageRelPath: 'demo://slide_1',
+            sortOrder: 0,
+            revisionStatus: RevisionStatus.mastered,
+            noteText: 'Prof said numerical is guaranteed in mid-sem.',
+            capturedAt: 1,
+          ),
+          SlideItem(
+            id: 2,
+            subjectId: arg,
+            topicLabel: 'Virtual Memory & Page Replacement',
+            imageRelPath: 'demo://slide_2',
+            sortOrder: 1,
+            revisionStatus: RevisionStatus.reviseAgain,
+            capturedAt: 2,
+          ),
+          SlideItem(
+            id: 3,
+            subjectId: arg,
+            topicLabel: 'CPU Scheduling (MLFQ)',
+            imageRelPath: 'demo://slide_3',
+            sortOrder: 2,
+            revisionStatus: RevisionStatus.pending,
+            capturedAt: 3,
+          ),
+        ]);
+      }
+      return List<SlideItem>.from(_webPreviewSlides);
+    }
     return DbHelper.instance.getSlidesForSubject(arg);
   }
 
   Future<void> refresh() async {
+    if (kIsWeb) {
+      state = AsyncData(List<SlideItem>.from(_webPreviewSlides));
+      return;
+    }
     state = AsyncData(await DbHelper.instance.getSlidesForSubject(arg));
   }
 
@@ -58,6 +100,12 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
     ];
 
     state = AsyncData(reindexed);
+    if (kIsWeb) {
+      _webPreviewSlides
+        ..clear()
+        ..addAll(reindexed);
+      return;
+    }
     await DbHelper.instance.batchUpdateSortOrder(reindexed);
   }
 
