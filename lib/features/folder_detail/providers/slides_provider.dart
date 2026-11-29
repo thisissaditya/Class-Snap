@@ -137,13 +137,17 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
     await refresh();
   }
 
-  Future<SlideItem> addDemoSlide({String topicLabel = ''}) async {
+  Future<SlideItem> addDemoSlide({
+    String topicLabel = '',
+    String? imageUrl,
+  }) async {
     final nextOrder = _webPreviewSlides.length;
     final inserted = SlideItem(
       id: DateTime.now().millisecondsSinceEpoch,
       subjectId: arg,
-      topicLabel: topicLabel.isEmpty ? 'Captured Slide ${nextOrder + 1}' : topicLabel,
-      imageRelPath: 'demo://slide_${nextOrder + 1}',
+      topicLabel:
+          topicLabel.isEmpty ? 'Captured Slide ${nextOrder + 1}' : topicLabel,
+      imageRelPath: imageUrl ?? 'demo://slide_${nextOrder + 1}',
       sortOrder: nextOrder,
       capturedAt: DateTime.now().millisecondsSinceEpoch,
     );

@@ -496,6 +496,17 @@ class _SlideThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (relPath.startsWith('blob:') || relPath.startsWith('http')) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(
+          relPath,
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
     if (relPath.startsWith('demo://')) {
       return Container(
         width: width,

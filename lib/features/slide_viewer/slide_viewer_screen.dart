@@ -86,7 +86,15 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                     heroAttributes: PhotoViewHeroAttributes(
                       tag: 'slide_${slide.id ?? idx}',
                     ),
-                    child: slide.imageRelPath.startsWith('demo://')
+                    child: (slide.imageRelPath.startsWith('blob:') ||
+                            slide.imageRelPath.startsWith('http'))
+                        ? Center(
+                            child: Image.network(
+                              slide.imageRelPath,
+                              fit: BoxFit.contain,
+                            ),
+                          )
+                        : slide.imageRelPath.startsWith('demo://')
                         ? Center(
                             child: Container(
                               margin: const EdgeInsets.all(24),

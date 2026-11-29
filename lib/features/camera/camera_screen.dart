@@ -42,6 +42,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   bool _capturing = false;
   int _sessionSnapCount = 0;
   File? _lastSnappedFile;
+  String? _lastSnappedWebUrl;
   SlideItem? _lastSnappedSlide;
 
   bool _isRecordingVoice = false;
@@ -56,17 +57,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   }
 
   Future<void> _initCamera() async {
-    if (kIsWeb) {
-      setState(() {
-        _initializing = false;
-        _cameraError = 'Photo Capture Preview (Web Mode)';
-      });
-      return;
-    }
-
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
+        if (!mounted) return;
         setState(() {
           _initializing = false;
           _cameraError = 'No photo camera detected on this device.';
@@ -100,7 +94,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       if (!mounted) return;
       setState(() {
         _initializing = false;
-        _cameraError = 'Photo camera unavailable: $e';
+        _cameraError = 'Photo camera unavailable or permission denied: $e';
       });
     }
   }
@@ -130,7 +124,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       return;
     }
 
-    if (kIsWeb) {
+    // Fallback when running on Web without an active webcam
+    if (kIsWeb && (_controller == null || !_controller!.value.isInitialized)) {
       HapticFeedback.mediumImpact();
       final demoSlide = await ref
           .read(slidesBySubjectProvider(subjectId).notifier)
@@ -150,6 +145,20 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
 
     try {
       final xFile = await _controller!.takePicture();
+      if (kIsWeb) {
+        final webSlide = await ref
+            .read(slidesBySubjectProvider(subjectId).notifier)
+            .addDemoSlide(imageUrl: xFile.path);
+        if (!mounted) return;
+        setState(() {
+          _lastSnappedWebUrl = xFile.path;
+          _lastSnappedSlide = webSlide;
+          _sessionSnapCount += 1;
+          _capturing = false;
+        });
+        return;
+      }
+
       final photoFile = File(xFile.path);
       final inserted = await ref
           .read(slidesBySubjectProvider(subjectId).notifier)
@@ -545,22 +554,29 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: _lastSnappedFile != null
-                                  ? Image.file(
-                                      _lastSnappedFile!,
+                              child: _lastSnappedWebUrl != null
+                                  ? Image.network(
+                                      _lastSnappedWebUrl!,
                                       width: 52,
                                       height: 52,
                                       fit: BoxFit.cover,
                                     )
-                                  : Container(
-                                      width: 52,
-                                      height: 52,
-                                      color: AppColors.darkSurfaceElevated,
-                                      child: const Icon(
-                                        Icons.slideshow_rounded,
-                                        color: AppColors.indigo,
-                                      ),
-                                    ),
+                                  : _lastSnappedFile != null
+                                      ? Image.file(
+                                          _lastSnappedFile!,
+                                          width: 52,
+                                          height: 52,
+                                          fit: BoxFit.cover,
+                                        )
+                                      : Container(
+                                          width: 52,
+                                          height: 52,
+                                          color: AppColors.darkSurfaceElevated,
+                                          child: const Icon(
+                                            Icons.slideshow_rounded,
+                                            color: AppColors.indigo,
+                                          ),
+                                        ),
                             )
                                 .animate(key: ValueKey(_sessionSnapCount))
                                 .scale(
