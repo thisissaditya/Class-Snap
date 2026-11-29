@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:record/record.dart';
+import '../../core/database/models/slide_item.dart';
+import '../../core/storage/local_file_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
@@ -13,10 +18,11 @@ import '../dashboard/providers/subjects_provider.dart';
 import '../dashboard/widgets/subject_picker_sheet.dart';
 import '../folder_detail/providers/slides_provider.dart';
 
-/// Screen 2: Minimalist Direct-Capture Camera Overlay.
+/// Screen 2: Minimalist Photo-Only Direct-Capture Camera Overlay.
 ///
-/// Captures lecture slides directly into `app_vault/subjects/sub_{id}/slides/`
-/// without exposing photos to the phone's main gallery.
+/// Strictly captures still lecture slide photos (no video recording) directly
+/// into `app_vault/subjects/sub_{id}/slides/` and lets students attach a
+/// 5-minute max study voice note immediately after snapping.
 class CameraScreen extends ConsumerStatefulWidget {
   const CameraScreen({super.key});
 
@@ -25,14 +31,23 @@ class CameraScreen extends ConsumerStatefulWidget {
 }
 
 class _CameraScreenState extends ConsumerState<CameraScreen> {
+  static const Duration _maxVoiceDuration = Duration(minutes: 5);
+
   CameraController? _controller;
+  final AudioRecorder _recorder = AudioRecorder();
+
   bool _initializing = true;
   String? _cameraError;
   bool _flashOn = false;
-  bool _burstMode = false;
   bool _capturing = false;
   int _sessionSnapCount = 0;
   File? _lastSnappedFile;
+  SlideItem? _lastSnappedSlide;
+
+  bool _isRecordingVoice = false;
+  Duration _voiceElapsed = Duration.zero;
+  Timer? _voiceTimer;
+  String? _pendingAudioRelPath;
 
   @override
   void initState() {
@@ -41,12 +56,20 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   }
 
   Future<void> _initCamera() async {
+    if (kIsWeb) {
+      setState(() {
+        _initializing = false;
+        _cameraError = 'Photo Capture Preview (Web Mode)';
+      });
+      return;
+    }
+
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
         setState(() {
           _initializing = false;
-          _cameraError = 'No camera detected on this device.';
+          _cameraError = 'No photo camera detected on this device.';
         });
         return;
       }
@@ -77,13 +100,15 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       if (!mounted) return;
       setState(() {
         _initializing = false;
-        _cameraError = 'Camera permission or hardware unavailable: $e';
+        _cameraError = 'Photo camera unavailable: $e';
       });
     }
   }
 
   @override
   void dispose() {
+    _voiceTimer?.cancel();
+    _recorder.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -97,9 +122,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   }
 
   Future<void> _captureSlide() async {
-    if (_controller == null || !_controller!.value.isInitialized || _capturing) {
-      return;
-    }
+    if (_capturing) return;
 
     final subjectId = ref.read(selectedSubjectIdProvider);
     if (subjectId == null) {
@@ -107,19 +130,35 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       return;
     }
 
+    if (kIsWeb) {
+      HapticFeedback.mediumImpact();
+      final demoSlide = await ref
+          .read(slidesBySubjectProvider(subjectId).notifier)
+          .addDemoSlide();
+      if (!mounted) return;
+      setState(() {
+        _lastSnappedSlide = demoSlide;
+        _sessionSnapCount += 1;
+      });
+      return;
+    }
+
+    if (_controller == null || !_controller!.value.isInitialized) return;
+
     setState(() => _capturing = true);
     HapticFeedback.mediumImpact();
 
     try {
       final xFile = await _controller!.takePicture();
       final photoFile = File(xFile.path);
-      await ref
+      final inserted = await ref
           .read(slidesBySubjectProvider(subjectId).notifier)
           .addCapturedSlide(photoFile);
 
       if (!mounted) return;
       setState(() {
         _lastSnappedFile = photoFile;
+        _lastSnappedSlide = inserted;
         _sessionSnapCount += 1;
         _capturing = false;
       });
@@ -127,9 +166,121 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       if (!mounted) return;
       setState(() => _capturing = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Capture failed: $e')),
+        SnackBar(content: Text('Photo capture failed: $e')),
       );
     }
+  }
+
+  Future<void> _toggleVoiceNote() async {
+    if (_isRecordingVoice) {
+      await _stopVoiceNote();
+      return;
+    }
+
+    if (_lastSnappedSlide == null) {
+      HapticFeedback.selectionClick();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Snap a slide photo first, then tap Mic to add a voice note.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    HapticFeedback.mediumImpact();
+
+    if (kIsWeb) {
+      _pendingAudioRelPath = 'demo://memo_${DateTime.now().millisecondsSinceEpoch}';
+      _startVoiceTimer();
+      return;
+    }
+
+    final hasPerm = await _recorder.hasPermission();
+    if (!hasPerm) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Microphone permission is required for voice notes.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final target = await LocalFileService.instance.createAudioMemoTarget(
+      _lastSnappedSlide!.subjectId,
+    );
+    _pendingAudioRelPath = target.relPath;
+
+    await _recorder.start(
+      const RecordConfig(
+        encoder: AudioEncoder.aacLc,
+        bitRate: 64000,
+        sampleRate: 44100,
+      ),
+      path: target.absPath,
+    );
+
+    _startVoiceTimer();
+  }
+
+  void _startVoiceTimer() {
+    setState(() {
+      _isRecordingVoice = true;
+      _voiceElapsed = Duration.zero;
+    });
+    _voiceTimer?.cancel();
+    _voiceTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final next = _voiceElapsed + const Duration(seconds: 1);
+      if (next >= _maxVoiceDuration) {
+        setState(() => _voiceElapsed = _maxVoiceDuration);
+        _stopVoiceNote(hitLimit: true);
+      } else {
+        setState(() => _voiceElapsed = next);
+      }
+    });
+  }
+
+  Future<void> _stopVoiceNote({bool hitLimit = false}) async {
+    _voiceTimer?.cancel();
+    HapticFeedback.selectionClick();
+
+    if (!kIsWeb) {
+      await _recorder.stop();
+    }
+
+    final slide = _lastSnappedSlide;
+    final relPath = _pendingAudioRelPath;
+
+    setState(() {
+      _isRecordingVoice = false;
+    });
+
+    if (slide != null && relPath != null) {
+      await ref
+          .read(slidesBySubjectProvider(slide.subjectId).notifier)
+          .attachAudioMemo(slide, relPath);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              hitLimit
+                  ? '5:00 max reached — voice note attached to slide!'
+                  : 'Study voice note attached to slide!',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  String _formatDuration(Duration d) {
+    final mins = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final secs = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$mins:$secs';
   }
 
   @override
@@ -148,7 +299,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Live Viewfinder or Graceful Fallback
+          // Photo Viewfinder or Clean Photo-Only Placeholder
           if (_initializing)
             const Center(
               child: CircularProgressIndicator(color: AppColors.indigo),
@@ -160,14 +311,36 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      Icons.videocam_off_rounded,
-                      color: AppColors.darkTextMuted,
-                      size: 48,
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: AppColors.indigo.withValues(alpha: 0.14),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.indigo.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.photo_camera_outlined,
+                        color: AppColors.indigo,
+                        size: 34,
+                      ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 16),
                     Text(
-                      _cameraError ?? 'Camera unavailable',
+                      _cameraError ?? 'Photo capture ready',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(color: Colors.white),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      kIsWeb
+                          ? 'Tap the shutter below to snap a demo slide, then tap the Mic to attach a 5-min study voice note.'
+                          : 'Still image capture only (no video mode).',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
@@ -178,7 +351,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
           else
             CameraPreview(_controller!),
 
-          // Top Floating Bar: Subject Pill + Close button
+          // Top Floating Bar: Close + Subject Pill + Photo-Only Badge
           Positioned(
             top: MediaQuery.paddingOf(context).top + 14,
             left: 16,
@@ -240,12 +413,80 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 42), // Balances close button
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.frostedGlassDark,
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                    ),
+                  ),
+                  child: const Text(
+                    'PHOTO',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
 
-          // Right-Edge Minimalist Toggles
+          // Live Voice Note Recording Pill (when recording)
+          if (_isRecordingVoice)
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: MediaQuery.paddingOf(context).bottom + 116,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.frostedGlassDark,
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                    border: Border.all(color: AppColors.coral),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: const BoxDecoration(
+                          color: AppColors.coral,
+                          shape: BoxShape.circle,
+                        ),
+                      )
+                          .animate(onPlay: (c) => c.repeat(reverse: true))
+                          .scaleXY(begin: 0.75, end: 1.25, duration: 500.ms),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Voice Note ${_formatDuration(_voiceElapsed)} / 05:00',
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // Right-Edge Minimalist Photo & Voice Toggles
           Positioned(
             right: 16,
             top: MediaQuery.sizeOf(context).height * 0.34,
@@ -273,12 +514,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                 ),
                 const SizedBox(height: 12),
                 _GlassCircleButton(
-                  icon: Icons.burst_mode_rounded,
-                  active: _burstMode,
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _burstMode = !_burstMode);
-                  },
+                  icon: _isRecordingVoice
+                      ? Icons.stop_rounded
+                      : Icons.mic_rounded,
+                  active: _isRecordingVoice,
+                  activeColor: AppColors.coral,
+                  onTap: _toggleVoiceNote,
                 ),
               ],
             ),
@@ -293,23 +534,33 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Bottom-left: Last Snapped Thumbnail + Burst Counter
+                // Bottom-left: Last Snapped Thumbnail + Count Badge
                 SizedBox(
                   width: 54,
                   height: 54,
-                  child: _lastSnappedFile == null
+                  child: _sessionSnapCount == 0
                       ? const SizedBox.shrink()
                       : Stack(
                           clipBehavior: Clip.none,
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: Image.file(
-                                _lastSnappedFile!,
-                                width: 52,
-                                height: 52,
-                                fit: BoxFit.cover,
-                              ),
+                              child: _lastSnappedFile != null
+                                  ? Image.file(
+                                      _lastSnappedFile!,
+                                      width: 52,
+                                      height: 52,
+                                      fit: BoxFit.cover,
+                                    )
+                                  : Container(
+                                      width: 52,
+                                      height: 52,
+                                      color: AppColors.darkSurfaceElevated,
+                                      child: const Icon(
+                                        Icons.slideshow_rounded,
+                                        color: AppColors.indigo,
+                                      ),
+                                    ),
                             )
                                 .animate(key: ValueKey(_sessionSnapCount))
                                 .scale(
@@ -348,7 +599,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                         ),
                 ),
 
-                // Centered Circular Shutter Ring
+                // Centered Circular Photo Shutter Ring
                 SpringTactile(
                   onTap: _captureSlide,
                   child: Container(
@@ -360,7 +611,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                       border: Border.all(color: Colors.white, width: 3.5),
                     ),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
+                      duration: AppMotion.microInteraction,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: _capturing ? AppColors.indigo : Colors.white,
@@ -371,13 +622,15 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
 
                 // Bottom-right: Done / View Folder
                 SpringTactile(
-                  onTap: () {
-                    if (activeSubject?.id != null) {
-                      context.pushReplacement('/folder/${activeSubject!.id}');
-                    } else {
-                      context.pop();
-                    }
-                  },
+                  onTap: activeSubject?.id == null
+                      ? () => context.pop()
+                      : () {
+                          context.pop();
+                          context.push(
+                            '/folder/${activeSubject!.id}',
+                            extra: activeSubject,
+                          );
+                        },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -385,14 +638,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.frostedGlassDark,
-                      borderRadius:
-                          BorderRadius.circular(AppTheme.pillRadius),
+                      borderRadius: BorderRadius.circular(AppTheme.pillRadius),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.16),
+                        color: Colors.white.withValues(alpha: 0.14),
                       ),
                     ),
                     child: const Text(
-                      'Folder',
+                      'Done',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w600,
@@ -415,11 +667,13 @@ class _GlassCircleButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.active = false,
+    this.activeColor = AppColors.indigo,
   });
 
   final IconData icon;
   final VoidCallback onTap;
   final bool active;
+  final Color activeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -429,10 +683,10 @@ class _GlassCircleButton extends StatelessWidget {
         width: 42,
         height: 42,
         decoration: BoxDecoration(
-          color: active ? AppColors.indigo : AppColors.frostedGlassDark,
+          color: active ? activeColor : AppColors.frostedGlassDark,
           shape: BoxShape.circle,
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.16),
+            color: Colors.white.withValues(alpha: 0.14),
           ),
         ),
         child: Icon(icon, color: Colors.white, size: 20),

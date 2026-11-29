@@ -29,6 +29,8 @@ dependencies:
   flutter_animate: ^4.5.2
   animations: ^2.0.11
   google_fonts: ^6.2.1
+  record: ^7.2.0
+  just_audio: ^0.10.6
 
 dev_dependencies:
   flutter_test:

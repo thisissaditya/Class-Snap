@@ -12,6 +12,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../folder_detail/providers/slides_provider.dart';
+import 'widgets/voice_note_bar.dart';
 
 /// Screen 5: Full-Screen Slide Viewer + Collapsible Context Note & Audio Drawer.
 class SlideViewerScreen extends ConsumerStatefulWidget {
@@ -271,14 +272,37 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                         ),
                       ),
                       if (_drawerExpanded) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          currentSlide.noteText.isEmpty
-                              ? 'No sticky note yet (Context Notes & 15s Audio Memos unlock in Phase 3).'
-                              : currentSlide.noteText,
-                          style: const TextStyle(
-                            color: AppColors.darkTextMuted,
-                            fontSize: 13,
+                        const SizedBox(height: 10),
+                        VoiceNoteBar(
+                          slide: currentSlide,
+                          onAttached: (audioRelPath) {
+                            ref
+                                .read(
+                                  slidesBySubjectProvider(widget.subjectId)
+                                      .notifier,
+                                )
+                                .attachAudioMemo(currentSlide, audioRelPath);
+                          },
+                          onRemoved: () {
+                            ref
+                                .read(
+                                  slidesBySubjectProvider(widget.subjectId)
+                                      .notifier,
+                                )
+                                .removeAudioMemo(currentSlide);
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        GestureDetector(
+                          onTap: () => _editTopicDialog(context, currentSlide),
+                          child: Text(
+                            currentSlide.noteText.isEmpty
+                                ? 'Tap edit icon to add a study hint or sticky note...'
+                                : currentSlide.noteText,
+                            style: const TextStyle(
+                              color: AppColors.darkTextMuted,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],

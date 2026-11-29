@@ -110,12 +110,84 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
   }
 
   Future<void> updateTopicLabel(SlideItem slide, String topicLabel) async {
+    if (kIsWeb) {
+      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      if (idx != -1) {
+        _webPreviewSlides[idx] =
+            _webPreviewSlides[idx].copyWith(topicLabel: topicLabel.trim());
+      }
+      await refresh();
+      return;
+    }
     await DbHelper.instance.updateSlide(slide.copyWith(topicLabel: topicLabel.trim()));
     await refresh();
   }
 
   Future<void> updateNoteText(SlideItem slide, String noteText) async {
+    if (kIsWeb) {
+      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      if (idx != -1) {
+        _webPreviewSlides[idx] =
+            _webPreviewSlides[idx].copyWith(noteText: noteText.trim());
+      }
+      await refresh();
+      return;
+    }
     await DbHelper.instance.updateSlide(slide.copyWith(noteText: noteText.trim()));
+    await refresh();
+  }
+
+  Future<SlideItem> addDemoSlide({String topicLabel = ''}) async {
+    final nextOrder = _webPreviewSlides.length;
+    final inserted = SlideItem(
+      id: DateTime.now().millisecondsSinceEpoch,
+      subjectId: arg,
+      topicLabel: topicLabel.isEmpty ? 'Captured Slide ${nextOrder + 1}' : topicLabel,
+      imageRelPath: 'demo://slide_${nextOrder + 1}',
+      sortOrder: nextOrder,
+      capturedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _webPreviewSlides.add(inserted);
+    await refresh();
+    return inserted;
+  }
+
+  Future<void> attachAudioMemo(SlideItem slide, String audioRelPath) async {
+    if (slide.audioRelPath != null &&
+        slide.audioRelPath != audioRelPath &&
+        !slide.audioRelPath!.startsWith('demo://')) {
+      await LocalFileService.instance.deleteRelativeFile(slide.audioRelPath);
+    }
+
+    if (kIsWeb) {
+      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      if (idx != -1) {
+        _webPreviewSlides[idx] =
+            _webPreviewSlides[idx].copyWith(audioRelPath: audioRelPath);
+      }
+      await refresh();
+      return;
+    }
+    await DbHelper.instance.updateSlide(slide.copyWith(audioRelPath: audioRelPath));
+    await refresh();
+  }
+
+  Future<void> removeAudioMemo(SlideItem slide) async {
+    if (slide.audioRelPath != null &&
+        !slide.audioRelPath!.startsWith('demo://')) {
+      await LocalFileService.instance.deleteRelativeFile(slide.audioRelPath);
+    }
+
+    if (kIsWeb) {
+      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      if (idx != -1) {
+        _webPreviewSlides[idx] =
+            _webPreviewSlides[idx].copyWith(clearAudio: true);
+      }
+      await refresh();
+      return;
+    }
+    await DbHelper.instance.updateSlide(slide.copyWith(clearAudio: true));
     await refresh();
   }
 
@@ -127,8 +199,14 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
 
   Future<void> deleteSlide(SlideItem slide) async {
     if (slide.id == null) return;
+    if (kIsWeb) {
+      _webPreviewSlides.removeWhere((s) => s.id == slide.id);
+      await refresh();
+      return;
+    }
     await DbHelper.instance.deleteSlide(slide.id!);
     await LocalFileService.instance.deleteRelativeFile(slide.imageRelPath);
+    await LocalFileService.instance.deleteRelativeFile(slide.audioRelPath);
     await refresh();
     ref.invalidate(subjectsProvider);
   }

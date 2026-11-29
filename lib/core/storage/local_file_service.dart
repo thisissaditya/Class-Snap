@@ -54,6 +54,24 @@ class LocalFileService {
     return relPath;
   }
 
+  /// Creates the target directory and returns both portable relative path and
+  /// absolute path for a 5-minute max AAC voice note (`.m4a`).
+  Future<({String relPath, String absPath})> createAudioMemoTarget(
+    int subjectId,
+  ) async {
+    final vault = await vaultDirectory;
+    final relDir = p.join('subjects', 'sub_$subjectId', 'audio');
+    final absDir = Directory(p.join(vault.path, relDir));
+    if (!await absDir.exists()) {
+      await absDir.create(recursive: true);
+    }
+
+    final fileName = 'memo_${_uuid.v4()}.m4a';
+    final relPath = p.join(relDir, fileName);
+    final absPath = p.join(vault.path, relPath);
+    return (relPath: relPath, absPath: absPath);
+  }
+
   /// Deletes a single slide image file safely if it exists.
   Future<void> deleteRelativeFile(String? relPath) async {
     if (relPath == null || relPath.isEmpty) return;

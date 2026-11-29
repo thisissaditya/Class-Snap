@@ -75,6 +75,7 @@ class SlideItem {
     RevisionStatus? revisionStatus,
     String? noteText,
     String? audioRelPath,
+    bool clearAudio = false,
     int? capturedAt,
   }) {
     return SlideItem(
@@ -87,7 +88,7 @@ class SlideItem {
       ocrStatus: ocrStatus ?? this.ocrStatus,
       revisionStatus: revisionStatus ?? this.revisionStatus,
       noteText: noteText ?? this.noteText,
-      audioRelPath: audioRelPath ?? this.audioRelPath,
+      audioRelPath: clearAudio ? null : (audioRelPath ?? this.audioRelPath),
       capturedAt: capturedAt ?? this.capturedAt,
     );
   }

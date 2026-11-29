@@ -9,6 +9,6 @@ Offline-first lecture slide organizer for college students with direct camera-to
 - **UI & Motion:** `flutter_staggered_grid_view`, `flutter_animate`, `animations`, `google_fonts` (Plus Jakarta Sans & Inter)
 
 ## Build Phases
-- **Phase 1 (Core MVP):** Bento Subject Dashboard, Direct Camera Overlay, Subject Picker Sheet, Folder Detail & Drag-to-Reorder, Full-Screen Pinch-Zoom Slide Viewer.
+- **Phase 1 (Core MVP):** Bento Subject Dashboard, Photo-Only Direct Camera Overlay with 5-Min Study Voice Notes, Subject Picker Sheet, Folder Detail & Drag-to-Reorder, Full-Screen Pinch-Zoom Slide Viewer.
 - **Phase 2 (Smarts & Revision):** Background ML Kit OCR queue + FTS5 instant search, Weekly Timetable auto-folder matching, Back-bench auto-crop, Exam Revision Mode.
 - **Phase 3 (Portability):** 1-Tap Notes-to-PDF export, Burst capture, 15s AAC audio memos, Local ZIP backup & restore.
