@@ -79,13 +79,13 @@ CustomTransitionPage<void> _fadeSlidePage({
   );
 }
 
-class ClassShutterApp extends StatelessWidget {
-  const ClassShutterApp({super.key});
+class ClassSnapApp extends StatelessWidget {
+  const ClassSnapApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Class Shutter',
+      title: 'Class Snap',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
       theme: AppTheme.light,

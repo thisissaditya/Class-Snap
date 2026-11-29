@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'app_typography.dart';
 
-/// Zero-shadow, crisp `1px` hairline border ThemeData for Class Shutter.
+/// Zero-shadow, crisp `1px` hairline border ThemeData for Class Snap.
 abstract final class AppTheme {
   static const double cardRadius = 20.0;
   static const double innerTileRadius = 14.0;

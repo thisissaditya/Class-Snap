@@ -1,5 +1,5 @@
-name: class_shutter
-description: Class Shutter — Offline-first lecture slide organizer with on-device OCR, custom study ordering, and Gen-Z Bento UI.
+name: class_snap
+description: Class Snap — Offline-first lecture slide organizer with on-device OCR, custom study ordering, and Gen-Z Bento UI.
 publish_to: 'none'
 version: 1.0.0+1
 

@@ -44,7 +44,7 @@ class DashboardScreen extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Class Shutter',
+                                'Class Snap',
                                 style: Theme.of(context).textTheme.displayMedium,
                               ),
                               const SizedBox(height: 2),

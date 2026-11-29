@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'models/slide_item.dart';
 import 'models/subject.dart';
 
-/// Singleton SQLite + FTS5 database helper for Class Shutter.
+/// Singleton SQLite + FTS5 database helper for Class Snap.
 ///
 /// Enforces `PRAGMA foreign_keys = ON` on every open, maintains FTS5 sync
 /// triggers for offline full-text search, and provides atomic batch transactions
@@ -12,7 +12,7 @@ class DbHelper {
   DbHelper._();
   static final DbHelper instance = DbHelper._();
 
-  static const _dbName = 'class_shutter.db';
+  static const _dbName = 'class_snap.db';
   static const _dbVersion = 1;
 
   Database? _db;

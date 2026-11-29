@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Core design tokens for Class Shutter (dark-first Gen-Z Bento aesthetic).
+/// Core design tokens for Class Snap (dark-first Gen-Z Bento aesthetic).
 abstract final class AppColors {
   // Dark Mode (Default — lecture hall ergonomics)
   static const darkCanvas = Color(0xFF0B0D12);

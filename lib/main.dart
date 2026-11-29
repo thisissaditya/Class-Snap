@@ -16,5 +16,5 @@ Future<void> main() async {
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
-  runApp(const ProviderScope(child: ClassShutterApp()));
+  runApp(const ProviderScope(child: ClassSnapApp()));
 }

@@ -1,4 +1,4 @@
-# Class Shutter
+# Class Snap
 
 Offline-first lecture slide organizer for college students with direct camera-to-folder capture, custom drag-to-reorder study sequences, and a dark-first Gen-Z Bento UI.
 
