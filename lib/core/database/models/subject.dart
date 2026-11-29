@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 @immutable
 class Subject {
   const Subject({
-    required this.id,
+    this.id,
     required this.name,
     required this.colorHex,
     this.iconKey = 'book',
@@ -12,7 +12,7 @@ class Subject {
     this.masteredCount = 0,
   });
 
-  final int id;
+  final int? id;
   final String name;
   final String colorHex;
   final String iconKey;
@@ -24,6 +24,9 @@ class Subject {
       slideCount == 0 ? 0.0 : (masteredCount / slideCount).clamp(0.0, 1.0);
 
   int get masteryPercent => (masteryProgress * 100).round();
+
+  double get revisionProgress => masteryProgress;
+  int get revisionPercent => masteryPercent;
 
   Subject copyWith({
     int? id,
@@ -59,6 +62,16 @@ class Subject {
 
   Map<String, Object?> toInsertMap() {
     return {
+      'name': name,
+      'color_hex': colorHex,
+      'icon_key': iconKey,
+      'created_at': createdAt,
+    };
+  }
+
+  Map<String, Object?> toMap() {
+    return {
+      if (id != null) 'id': id,
       'name': name,
       'color_hex': colorHex,
       'icon_key': iconKey,

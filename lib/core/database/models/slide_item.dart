@@ -1,12 +1,13 @@
 import 'package:flutter/foundation.dart';
 
 enum RevisionStatus {
-  pending(0),
-  mastered(1),
-  reviseAgain(2);
+  pending(0, 'Pending'),
+  mastered(1, 'Mastered'),
+  reviseAgain(2, 'Revise Again');
 
-  const RevisionStatus(this.code);
+  const RevisionStatus(this.code, this.label);
   final int code;
+  final String label;
 
   static RevisionStatus fromCode(int code) {
     return RevisionStatus.values.firstWhere(
@@ -35,7 +36,7 @@ enum OcrStatus {
 @immutable
 class SlideItem {
   const SlideItem({
-    required this.id,
+    this.id,
     required this.subjectId,
     this.topicLabel = '',
     required this.imageRelPath,
@@ -48,7 +49,7 @@ class SlideItem {
     required this.capturedAt,
   });
 
-  final int id;
+  final int? id;
   final int subjectId;
   final String topicLabel;
   final String imageRelPath;
@@ -120,6 +121,13 @@ class SlideItem {
       'note_text': noteText,
       'audio_rel_path': audioRelPath,
       'captured_at': capturedAt,
+    };
+  }
+
+  Map<String, Object?> toMap() {
+    return {
+      if (id != null) 'id': id,
+      ...toInsertMap(),
     };
   }
 }

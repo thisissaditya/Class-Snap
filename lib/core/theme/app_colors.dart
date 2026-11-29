@@ -45,6 +45,8 @@ abstract final class AppColors {
     '#06B6D4',
   ];
 
+  static const List<String> subjectPaletteHex = subjectHexPalette;
+
   static Color fromHex(String hex) {
     final cleaned = hex.replaceFirst('#', '').trim();
     if (cleaned.length == 6) {

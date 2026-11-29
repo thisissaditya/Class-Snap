@@ -67,8 +67,8 @@ abstract final class AppTypography {
     );
   }
 
-  static TextStyle tabular(TextStyle base) {
-    return base.copyWith(
+  static TextStyle? tabular(TextStyle? base) {
+    return base?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
   }
