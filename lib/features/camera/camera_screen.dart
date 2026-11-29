@@ -57,30 +57,54 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   }
 
   Future<void> _initCamera() async {
+    setState(() {
+      _initializing = true;
+      _cameraError = null;
+    });
+
     try {
-      final cameras = await availableCameras();
+      // On web, availableCameras triggers browser permission; timeout protects
+      // against hangs (e.g. browser trying to connect to a paired phone).
+      final cameras = await availableCameras().timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => <CameraDescription>[],
+      );
+
       if (cameras.isEmpty) {
         if (!mounted) return;
         setState(() {
           _initializing = false;
-          _cameraError = 'No photo camera detected on this device.';
+          _cameraError = kIsWeb
+              ? 'Camera timed out or none found.\nTry selecting your laptop webcam instead of a phone.\nTap Retry below.'
+              : 'No photo camera detected on this device.';
         });
         return;
       }
 
-      final backCamera = cameras.firstWhere(
-        (c) => c.lensDirection == CameraLensDirection.back,
-        orElse: () => cameras.first,
-      );
+      // On web, prefer front-facing (laptop webcam) to avoid paired-phone
+      // selection dialog that hangs. On mobile, prefer back camera for slides.
+      final preferred = kIsWeb
+          ? cameras.firstWhere(
+              (c) => c.lensDirection == CameraLensDirection.front,
+              orElse: () => cameras.first,
+            )
+          : cameras.firstWhere(
+              (c) => c.lensDirection == CameraLensDirection.back,
+              orElse: () => cameras.first,
+            );
 
       final controller = CameraController(
-        backCamera,
+        preferred,
         ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
 
-      await controller.initialize();
+      // Timeout protects against camera init hanging (browser->phone pairing)
+      await controller.initialize().timeout(
+        const Duration(seconds: 15),
+      );
+
       if (!mounted) {
         await controller.dispose();
         return;
@@ -90,11 +114,18 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         _controller = controller;
         _initializing = false;
       });
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _initializing = false;
+        _cameraError =
+            'Camera connection timed out.\nMake sure to select your laptop webcam (not a phone).\nTap Retry below.';
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _initializing = false;
-        _cameraError = 'Photo camera unavailable or permission denied: $e';
+        _cameraError = 'Photo camera unavailable or permission denied.\n$e';
       });
     }
   }
@@ -352,6 +383,26 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                           : 'Still image capture only (no video mode).',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 20),
+                    // Retry camera init button
+                    FilledButton.icon(
+                      onPressed: () {
+                        _controller?.dispose();
+                        _controller = null;
+                        _initCamera();
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Retry Camera'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.indigo,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppTheme.pillRadius,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
