@@ -1,6 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Camera for capturing lecture slide photos -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+
+    <!-- Microphone for 5-min study voice notes -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+
+    <!-- Write to app-private external storage (API < 29 fallback) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"/>
+
     <application
-        android:label="class_snap"
+        android:label="Class Snap"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
