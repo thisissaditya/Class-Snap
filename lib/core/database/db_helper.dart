@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import '../../features/assistant/services/rag_engine.dart';
 import 'models/note_item.dart';
 import 'models/slide_item.dart';
 import 'models/subject.dart';
@@ -315,6 +316,42 @@ class DbHelper {
     });
   }
 
+  Future<void> updateNoteWithChunks({
+    required NoteItem note,
+    required List<({int chunkIndex, int? pageNumber, String content})> chunks,
+  }) async {
+    if (note.id == null) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'notes',
+        {
+          'title': note.title,
+          'content': note.content,
+          'updated_at': note.updatedAt,
+        },
+        where: 'id = ? AND subject_id = ?',
+        whereArgs: [note.id, note.subjectId],
+      );
+      await txn.delete(
+        'note_chunks',
+        where: 'note_id = ? AND subject_id = ?',
+        whereArgs: [note.id, note.subjectId],
+      );
+      final batch = txn.batch();
+      for (final c in chunks) {
+        batch.insert('note_chunks', {
+          'note_id': note.id,
+          'subject_id': note.subjectId,
+          'chunk_index': c.chunkIndex,
+          'page_number': c.pageNumber,
+          'content': c.content,
+        });
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
   Future<void> deleteNote(int noteId, int subjectId) async {
     final db = await database;
     await db.delete(
@@ -324,7 +361,7 @@ class DbHelper {
     );
   }
 
-  /// Returns all chunks strictly scoped to [subjectId] for on-device RAG.
+  /// Returns all note, PDF, and slide-context chunks strictly scoped to [subjectId].
   Future<List<NoteChunk>> getChunksForSubject(int subjectId) async {
     final db = await database;
     final rows = await db.rawQuery('''
@@ -342,7 +379,47 @@ class DbHelper {
       WHERE c.subject_id = ?
       ORDER BY c.note_id ASC, c.chunk_index ASC;
     ''', [subjectId]);
-    return rows.map(NoteChunk.fromMap).toList();
+
+    final chunks = rows.map(NoteChunk.fromMap).toList();
+
+    // Bridge Phase 1 captured slide annotations/OCR into Phase 2 RAG retrieval.
+    final slideRows = await db.query(
+      'slides',
+      where: 'subject_id = ?',
+      whereArgs: [subjectId],
+      orderBy: 'sort_order ASC, id ASC',
+    );
+
+    for (var i = 0; i < slideRows.length; i++) {
+      final s = SlideItem.fromMap(slideRows[i]);
+      final combined = [s.topicLabel, s.noteText, s.ocrText]
+          .map((t) => t.trim())
+          .where((t) => t.isNotEmpty)
+          .join('. ');
+      if (combined.isEmpty) continue;
+
+      final slideChunks = RagEngine.chunkText(combined);
+      final title = s.topicLabel.trim().isNotEmpty
+          ? 'Slide ${i + 1}: ${s.topicLabel.trim()}'
+          : 'Slide ${i + 1}';
+
+      for (var j = 0; j < slideChunks.length; j++) {
+        chunks.add(
+          NoteChunk(
+            id: -(s.id ?? (i + 1)) * 100 - j,
+            noteId: -(s.id ?? (i + 1)),
+            subjectId: subjectId,
+            noteTitle: title,
+            sourceType: NoteSourceType.slide,
+            chunkIndex: j,
+            pageNumber: i + 1,
+            content: slideChunks[j],
+          ),
+        );
+      }
+    }
+
+    return chunks;
   }
 
   Future<List<ChatMessage>> getChatHistory(int subjectId) async {

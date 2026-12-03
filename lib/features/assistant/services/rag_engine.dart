@@ -16,15 +16,16 @@ class RagRetrievalResult {
   final String extractiveSummary;
 }
 
-/// Pure-Dart, 100% on-device Chunking + BM25/TF-IDF Retrieval Engine.
+/// Pure-Dart, 100% on-device Chunking + BM25 Retrieval Engine.
 ///
 /// - Enforces **subject-scoped retrieval** (only chunks matching `subjectId`).
 /// - Enforces a **deterministic No-Answer Gate** when no passage meets
 ///   [minRelevanceScore], preventing hallucinations and saving optional AI quota.
+/// - Includes lightweight plural normalization and exact phrase/title boosts.
 class RagEngine {
   RagEngine._();
 
-  /// Minimum normalized BM25/overlap score required to answer.
+  /// Minimum normalized BM25/coverage score required to answer.
   static const double minRelevanceScore = 0.16;
 
   static const Set<String> _stopWords = {
@@ -35,6 +36,11 @@ class RagEngine {
     'its', 'can', 'could', 'should', 'would', 'will', 'do', 'does', 'did',
     'have', 'has', 'had', 'not', 'no', 'yes', 'about', 'explain', 'define',
     'tell', 'me', 'my', 'your', 'our', 'notes', 'note', 'please',
+  };
+
+  static const Set<String> _preserveTrailingS = {
+    'process', 'access', 'address', 'status', 'dbms', 'rtos', 'bios',
+    'cmos', 'https', 'class', 'loss', 'less', 'bus', 'pass', 'miss',
   };
 
   /// Splits raw note text into overlapping chunks (~450 chars, 80-char overlap)
@@ -76,14 +82,30 @@ class RagEngine {
     return chunks;
   }
 
-  /// Tokenizes text into normalized lowercase terms, stripping stop words.
+  static String _normalizeToken(String token) {
+    if (token.length > 5 && token.endsWith('ies')) {
+      return '${token.substring(0, token.length - 3)}y';
+    }
+    if (token.length > 4 &&
+        token.endsWith('s') &&
+        !token.endsWith('ss') &&
+        !_preserveTrailingS.contains(token)) {
+      return token.substring(0, token.length - 1);
+    }
+    return token;
+  }
+
+  /// Tokenizes text into normalized lowercase terms, stripping stop words and
+  /// simple English plurals without mutating CS acronyms.
   static List<String> tokenize(String text) {
     final matches = RegExp(r'[a-z0-9]+').allMatches(text.toLowerCase());
     final tokens = <String>[];
     for (final m in matches) {
-      final token = m.group(0)!;
-      if (token.length >= 2 && !_stopWords.contains(token)) {
-        tokens.add(token);
+      final raw = m.group(0)!;
+      if (raw.length < 2 || _stopWords.contains(raw)) continue;
+      final norm = _normalizeToken(raw);
+      if (!_stopWords.contains(norm)) {
+        tokens.add(norm);
       }
     }
     return tokens;
@@ -97,8 +119,9 @@ class RagEngine {
     int topK = 4,
   }) {
     // Enforce user/subject scoping even at the in-memory engine boundary.
-    final scopedChunks =
-        subjectChunks.where((c) => c.subjectId == subjectId).toList();
+    final scopedChunks = subjectChunks
+        .where((c) => c.subjectId == subjectId && c.content.trim().isNotEmpty)
+        .toList();
     final queryTokens = tokenize(query);
 
     if (scopedChunks.isEmpty || queryTokens.isEmpty) {
@@ -113,14 +136,18 @@ class RagEngine {
 
     // Compute document frequencies across scoped chunks for IDF weighting.
     final docTokensList = <List<String>>[];
+    final titleTokensList = <Set<String>>[];
     final df = <String, int>{};
     var totalLength = 0;
 
     for (final chunk in scopedChunks) {
-      final tokens = tokenize('${chunk.noteTitle} ${chunk.content}');
-      docTokensList.add(tokens);
-      totalLength += tokens.length;
-      for (final unique in tokens.toSet()) {
+      final titleTokens = tokenize(chunk.noteTitle).toSet();
+      final bodyTokens = tokenize(chunk.content);
+      final combined = [...titleTokens, ...bodyTokens];
+      titleTokensList.add(titleTokens);
+      docTokensList.add(combined);
+      totalLength += combined.length;
+      for (final unique in combined.toSet()) {
         df[unique] = (df[unique] ?? 0) + 1;
       }
     }
@@ -132,6 +159,7 @@ class RagEngine {
 
     final scored = <({NoteChunk chunk, double score})>[];
     final uniqueQueryTerms = queryTokens.toSet();
+    final cleanQueryPhrase = queryTokens.join(' ');
 
     for (var i = 0; i < scopedChunks.length; i++) {
       final docTokens = docTokensList[i];
@@ -144,25 +172,39 @@ class RagEngine {
 
       var bm25 = 0.0;
       var matchedTerms = 0;
+      var titleHits = 0;
 
       for (final q in uniqueQueryTerms) {
+        if (titleTokensList[i].contains(q)) titleHits++;
         final freq = tf[q] ?? 0;
         if (freq == 0) continue;
         matchedTerms++;
         final docFreq = df[q] ?? 0;
         final idf = math.log((nDocs - docFreq + 0.5) / (docFreq + 0.5) + 1.0);
-        final denom = freq + k1 * (1 - b + b * (docTokens.length / math.max(avgDl, 1.0)));
+        final denom =
+            freq + k1 * (1 - b + b * (docTokens.length / math.max(avgDl, 1.0)));
         bm25 += idf * ((freq * (k1 + 1)) / denom);
       }
 
       if (matchedTerms == 0) continue;
 
-      // Combine normalized query coverage with BM25 for stable thresholding.
       final coverage = matchedTerms / uniqueQueryTerms.length;
-      final normalizedScore =
-          (0.65 * coverage) + (0.35 * (1.0 - math.exp(-bm25 / 3.0)));
+      var normalizedScore =
+          (0.62 * coverage) + (0.33 * (1.0 - math.exp(-bm25 / 3.0)));
 
-      scored.add((chunk: scopedChunks[i], score: normalizedScore));
+      // Small boost for exact adjacent query term sequence and title alignment
+      if (queryTokens.length >= 2 &&
+          docTokens.join(' ').contains(cleanQueryPhrase)) {
+        normalizedScore += 0.08;
+      }
+      if (titleHits > 0) {
+        normalizedScore += 0.05 * (titleHits / uniqueQueryTerms.length);
+      }
+
+      scored.add((
+        chunk: scopedChunks[i],
+        score: math.min(1.0, normalizedScore),
+      ));
     }
 
     scored.sort((a, b) => b.score.compareTo(a.score));

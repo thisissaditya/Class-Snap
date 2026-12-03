@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/db_helper.dart';
 import '../../../core/database/models/note_item.dart';
+import '../../folder_detail/providers/slides_provider.dart';
 import '../services/byok_ai_service.dart';
 import '../services/pdf_parser_service.dart';
 import '../services/rag_engine.dart';
@@ -49,23 +50,57 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
 
   void _seedWebDemoNotes(int subjectId) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final demos = [
-      (
-        title: 'Unit 2: Deadlocks & Banker\'s Algorithm',
-        content:
-            'A deadlock occurs when processes wait indefinitely for resources held by each other. '
-            'The four Coffman necessary conditions are Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait. '
-            'Banker\'s Algorithm checks whether granting a resource request leaves the system in a safe state by simulating Need = Max - Allocation.',
-      ),
-      (
-        title: 'Unit 3: Virtual Memory & Page Replacement',
-        content:
-            'Virtual memory separates logical memory from physical RAM using paging and page tables. '
-            'Belady\'s anomaly occurs in FIFO page replacement where adding more frames can increase page faults. '
-            'LRU (Least Recently Used) and Optimal replacement avoid Belady\'s anomaly because they satisfy the stack property.',
-      ),
-    ];
+    final demosBySubject = <int, List<({String title, String content})>>{
+      1: const [
+        (
+          title: 'Unit 2: Deadlocks & Banker\'s Algorithm',
+          content:
+              'A deadlock occurs when processes wait indefinitely for resources held by each other. '
+              'The four Coffman necessary conditions are Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait. '
+              'Banker\'s Algorithm checks whether granting a resource request leaves the system in a safe state by simulating Need = Max - Allocation.',
+        ),
+        (
+          title: 'Unit 3: Virtual Memory & Page Replacement',
+          content:
+              'Virtual memory separates logical memory from physical RAM using paging and page tables. '
+              'Belady\'s anomaly occurs in FIFO page replacement where adding more frames can increase page faults. '
+              'LRU (Least Recently Used) and Optimal replacement avoid Belady\'s anomaly because they satisfy the stack property.',
+        ),
+      ],
+      2: const [
+        (
+          title: 'Normalization: 1NF to BCNF',
+          content:
+              '1NF eliminates repeating groups so all attributes are atomic. '
+              '2NF removes partial dependencies on a composite key. '
+              '3NF removes transitive dependencies between non-key attributes, and BCNF requires every determinant to be a candidate superkey.',
+        ),
+        (
+          title: 'ACID Properties & Transactions',
+          content:
+              'Database transactions guarantee Atomicity, Consistency, Isolation, and Durability (ACID). '
+              'Two-Phase Locking (2PL) ensures conflict serializability across concurrent schedules.',
+        ),
+      ],
+      3: const [
+        (
+          title: 'TCP vs UDP Transport Layer',
+          content:
+              'TCP provides reliable, connection-oriented byte delivery with 3-way handshake, flow control, and congestion control (AIMD). '
+              'UDP is connectionless with minimal header overhead, suited for DNS lookups and live streaming.',
+        ),
+      ],
+      4: const [
+        (
+          title: 'Pigeonhole Principle & Graph Euler Paths',
+          content:
+              'The Pigeonhole Principle states that if n + 1 objects are placed into n boxes, at least one box contains two or more objects. '
+              'A connected undirected graph has an Eulerian circuit if and only if every vertex has even degree.',
+        ),
+      ],
+    };
 
+    final demos = demosBySubject[subjectId] ?? const [];
     for (final d in demos) {
       final noteId = _nextWebId++;
       _webNotes.add(
@@ -98,9 +133,13 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
     required String title,
     required String content,
   }) async {
-    final cleanTitle = title.trim().isEmpty ? 'Untitled Note' : title.trim();
-    final cleanContent = content.trim();
+    final cleanTitle = PdfParserService.sanitizeExtractedText(title);
+    final resolvedTitle = cleanTitle.isEmpty ? 'Untitled Note' : cleanTitle;
+    final cleanContent = PdfParserService.sanitizeExtractedText(content);
     if (cleanContent.isEmpty) return;
+    if (cleanContent.length > PdfParserService.maxTextNoteChars) {
+      throw const FormatException('Note exceeds 200,000 character limit.');
+    }
 
     final now = DateTime.now().millisecondsSinceEpoch;
     final rawChunks = RagEngine.chunkText(cleanContent);
@@ -110,7 +149,7 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
       final note = NoteItem(
         id: noteId,
         subjectId: arg,
-        title: cleanTitle,
+        title: resolvedTitle,
         content: cleanContent,
         createdAt: now,
         updatedAt: now,
@@ -122,7 +161,7 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
             id: _nextWebId++,
             noteId: noteId,
             subjectId: arg,
-            noteTitle: cleanTitle,
+            noteTitle: resolvedTitle,
             chunkIndex: i,
             content: rawChunks[i],
           ),
@@ -135,9 +174,66 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
     await DbHelper.instance.insertNoteWithChunks(
       note: NoteItem(
         subjectId: arg,
-        title: cleanTitle,
+        title: resolvedTitle,
         content: cleanContent,
         createdAt: now,
+        updatedAt: now,
+      ),
+      chunks: [
+        for (var i = 0; i < rawChunks.length; i++)
+          (chunkIndex: i, pageNumber: null, content: rawChunks[i]),
+      ],
+    );
+    state = AsyncData(await DbHelper.instance.getNotesForSubject(arg));
+  }
+
+  Future<void> updateTextNote(
+    NoteItem existing, {
+    required String title,
+    required String content,
+  }) async {
+    if (existing.id == null || existing.sourceType != NoteSourceType.text) return;
+    final cleanTitle = PdfParserService.sanitizeExtractedText(title);
+    final resolvedTitle = cleanTitle.isEmpty ? 'Untitled Note' : cleanTitle;
+    final cleanContent = PdfParserService.sanitizeExtractedText(content);
+    if (cleanContent.isEmpty) return;
+    if (cleanContent.length > PdfParserService.maxTextNoteChars) {
+      throw const FormatException('Note exceeds 200,000 character limit.');
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final rawChunks = RagEngine.chunkText(cleanContent);
+
+    if (kIsWeb) {
+      final idx = _webNotes.indexWhere((n) => n.id == existing.id);
+      if (idx != -1) {
+        _webNotes[idx] = existing.copyWith(
+          title: resolvedTitle,
+          content: cleanContent,
+          updatedAt: now,
+        );
+      }
+      _webChunks.removeWhere((c) => c.noteId == existing.id);
+      for (var i = 0; i < rawChunks.length; i++) {
+        _webChunks.add(
+          NoteChunk(
+            id: _nextWebId++,
+            noteId: existing.id!,
+            subjectId: arg,
+            noteTitle: resolvedTitle,
+            chunkIndex: i,
+            content: rawChunks[i],
+          ),
+        );
+      }
+      state = AsyncData(List<NoteItem>.from(_webNotes));
+      return;
+    }
+
+    await DbHelper.instance.updateNoteWithChunks(
+      note: existing.copyWith(
+        title: resolvedTitle,
+        content: cleanContent,
         updatedAt: now,
       ),
       chunks: [
@@ -152,9 +248,13 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
     required String fileName,
     required Uint8List bytes,
   }) async {
-    final parsed = PdfParserService.extractPageChunks(bytes);
+    // Run PDF text extraction off the UI isolate on native platforms.
+    final parsed = await compute(PdfParserService.extractPageChunks, bytes);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final cleanTitle = fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
+    final cleanTitle = fileName
+        .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+        .trim();
+    final safeTitle = cleanTitle.isEmpty ? 'Imported PDF' : cleanTitle;
 
     if (kIsWeb) {
       final noteId = _nextWebId++;
@@ -163,7 +263,7 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
         NoteItem(
           id: noteId,
           subjectId: arg,
-          title: cleanTitle,
+          title: safeTitle,
           content: parsed.fullText,
           sourceType: NoteSourceType.pdf,
           pageCount: parsed.pageCount,
@@ -177,7 +277,7 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
             id: _nextWebId++,
             noteId: noteId,
             subjectId: arg,
-            noteTitle: cleanTitle,
+            noteTitle: safeTitle,
             sourceType: NoteSourceType.pdf,
             chunkIndex: c.chunkIndex,
             pageNumber: c.pageNumber,
@@ -192,7 +292,7 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
     await DbHelper.instance.insertNoteWithChunks(
       note: NoteItem(
         subjectId: arg,
-        title: cleanTitle,
+        title: safeTitle,
         content: parsed.fullText,
         sourceType: NoteSourceType.pdf,
         pageCount: parsed.pageCount,
@@ -219,7 +319,38 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
   Future<List<NoteChunk>> getSubjectChunks() async {
     if (kIsWeb) {
       if (_webNotes.isEmpty) _seedWebDemoNotes(arg);
-      return _webChunks.where((c) => c.subjectId == arg).toList();
+      final combined =
+          _webChunks.where((c) => c.subjectId == arg).toList();
+
+      // Include Phase 1 slide annotations/topics scoped to this subject.
+      final slides = await ref.read(slidesBySubjectProvider(arg).future);
+      for (var i = 0; i < slides.length; i++) {
+        final s = slides[i];
+        final text = [s.topicLabel, s.noteText, s.ocrText]
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)
+            .join('. ');
+        if (text.isEmpty) continue;
+        final parts = RagEngine.chunkText(text);
+        final title = s.topicLabel.trim().isNotEmpty
+            ? 'Slide ${i + 1}: ${s.topicLabel.trim()}'
+            : 'Slide ${i + 1}';
+        for (var j = 0; j < parts.length; j++) {
+          combined.add(
+            NoteChunk(
+              id: -(s.id ?? (i + 1)) * 100 - j,
+              noteId: -(s.id ?? (i + 1)),
+              subjectId: arg,
+              noteTitle: title,
+              sourceType: NoteSourceType.slide,
+              chunkIndex: j,
+              pageNumber: i + 1,
+              content: parts[j],
+            ),
+          );
+        }
+      }
+      return combined;
     }
     return DbHelper.instance.getChunksForSubject(arg);
   }
@@ -259,7 +390,7 @@ class ChatHistoryNotifier extends FamilyAsyncNotifier<List<ChatMessage>, int> {
       state = AsyncData(await DbHelper.instance.getChatHistory(arg));
     }
 
-    // 1. Subject-scoped on-device retrieval
+    // 1. Subject-scoped on-device retrieval (notes + PDFs + slide notes)
     final chunks =
         await ref.read(notesBySubjectProvider(arg).notifier).getSubjectChunks();
     final retrieval = RagEngine.retrieve(
@@ -270,24 +401,32 @@ class ChatHistoryNotifier extends FamilyAsyncNotifier<List<ChatMessage>, int> {
 
     // 2. Deterministic No-Answer Gate vs Optional BYOK AI Synthesis
     final String answerText;
+    var finalIsNoAnswer = retrieval.isNoAnswer;
+    var finalCitations = retrieval.sources;
+
     if (retrieval.isNoAnswer) {
       answerText = retrieval.extractiveSummary;
     } else {
       final settings = await ref.read(byokSettingsProvider.future);
-      answerText = await ByokAiService.instance.synthesizeAnswer(
+      final synthesized = await ByokAiService.instance.synthesizeAnswer(
         question: trimmed,
         sources: retrieval.sources,
         extractiveFallback: retrieval.extractiveSummary,
         settings: settings,
       );
+      answerText = synthesized.text;
+      if (synthesized.modelRefused) {
+        finalIsNoAnswer = true;
+        finalCitations = const [];
+      }
     }
 
     final assistantMsg = ChatMessage(
       subjectId: arg,
       role: ChatRole.assistant,
       content: answerText,
-      citations: retrieval.sources,
-      isNoAnswer: retrieval.isNoAnswer,
+      citations: finalCitations,
+      isNoAnswer: finalIsNoAnswer,
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
 

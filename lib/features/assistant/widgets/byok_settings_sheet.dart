@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,7 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
   late TextEditingController _ollamaModelController;
   bool _obscureKey = true;
   bool _initialized = false;
+  String? _validationError;
 
   @override
   void initState() {
@@ -55,6 +57,39 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
     _keyController.text = settings.apiKey;
     _ollamaUrlController.text = settings.ollamaUrl;
     _ollamaModelController.text = settings.ollamaModel;
+  }
+
+  Future<void> _save() async {
+    setState(() => _validationError = null);
+
+    if (_provider == AiProviderType.ollama) {
+      try {
+        ByokAiService.validateOllamaUri(_ollamaUrlController.text);
+      } on FormatException catch (e) {
+        setState(() => _validationError = e.message);
+        return;
+      }
+      if (_ollamaModelController.text.trim().isEmpty) {
+        setState(() => _validationError = 'Enter an Ollama model name.');
+        return;
+      }
+    } else if ((_provider == AiProviderType.gemini ||
+            _provider == AiProviderType.groq) &&
+        _keyController.text.trim().isEmpty) {
+      setState(() => _validationError = 'Paste an API key or choose On-Device Only.');
+      return;
+    }
+
+    HapticFeedback.mediumImpact();
+    await ref.read(byokSettingsProvider.notifier).updateSettings(
+          ByokSettings(
+            provider: _provider,
+            apiKey: _keyController.text,
+            ollamaUrl: _ollamaUrlController.text,
+            ollamaModel: _ollamaModelController.text,
+          ),
+        );
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -103,27 +138,39 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
               ),
               const SizedBox(height: 6),
               Text(
-                'All notes & retrieval stay 100% on your phone. Optionally attach your own free API key (stored encrypted in Android Keystore) for natural-language answers.',
+                kIsWeb
+                    ? 'Notes stay in this browser session. Optional BYOK keys stay in memory only (never stored in cookies/localStorage).'
+                    : 'All notes & retrieval stay 100% on your phone. Optional BYOK keys are stored encrypted in Android Keystore.',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
-              const SizedBox(height: 16),
-              for (final p in AiProviderType.values)
-                RadioListTile<AiProviderType>(
-                  value: p,
-                  groupValue: _provider,
-                  activeColor: AppColors.indigo,
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(
-                    p.label,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  onChanged: (val) {
-                    if (val == null) return;
-                    HapticFeedback.selectionClick();
-                    setState(() => _provider = val);
-                  },
+              const SizedBox(height: 14),
+              RadioGroup<AiProviderType>(
+                groupValue: _provider,
+                onChanged: (val) {
+                  if (val == null) return;
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _provider = val;
+                    _validationError = null;
+                  });
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final p in AiProviderType.values)
+                      RadioListTile<AiProviderType>(
+                        value: p,
+                        activeColor: AppColors.indigo,
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(
+                          p.label,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                  ],
                 ),
+              ),
               if (_provider == AiProviderType.gemini ||
                   _provider == AiProviderType.groq) ...[
                 const SizedBox(height: 10),
@@ -132,11 +179,12 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
                   obscureText: _obscureKey,
                   decoration: InputDecoration(
                     labelText: _provider == AiProviderType.gemini
-                        ? 'Google AI Studio Key'
+                        ? 'Google AI Studio Key (sent via header)'
                         : 'Groq API Key',
                     hintText: 'Paste your personal free key',
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.innerTileRadius),
                     ),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -144,7 +192,8 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
                             ? Icons.visibility_off_rounded
                             : Icons.visibility_rounded,
                       ),
-                      onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                      onPressed: () =>
+                          setState(() => _obscureKey = !_obscureKey),
                     ),
                   ),
                 ),
@@ -154,10 +203,11 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
                 TextField(
                   controller: _ollamaUrlController,
                   decoration: InputDecoration(
-                    labelText: 'Ollama Base URL',
+                    labelText: 'Ollama Base URL (LAN / localhost / https)',
                     hintText: 'http://10.0.2.2:11434',
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.innerTileRadius),
                     ),
                   ),
                 ),
@@ -168,8 +218,20 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
                     labelText: 'Model Name',
                     hintText: 'llama3.2:3b',
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.innerTileRadius),
                     ),
+                  ),
+                ),
+              ],
+              if (_validationError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _validationError!,
+                  style: const TextStyle(
+                    color: AppColors.coral,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -192,23 +254,11 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
                       backgroundColor: AppColors.indigo,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.pillRadius),
                       ),
                     ),
-                    onPressed: () async {
-                      HapticFeedback.mediumImpact();
-                      await ref
-                          .read(byokSettingsProvider.notifier)
-                          .updateSettings(
-                            ByokSettings(
-                              provider: _provider,
-                              apiKey: _keyController.text,
-                              ollamaUrl: _ollamaUrlController.text,
-                              ollamaModel: _ollamaModelController.text,
-                            ),
-                          );
-                      if (context.mounted) Navigator.pop(context);
-                    },
+                    onPressed: _save,
                     child: const Text('Save Settings'),
                   ),
                 ],

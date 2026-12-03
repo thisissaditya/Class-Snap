@@ -14,11 +14,11 @@ import 'providers/assistant_provider.dart';
 import 'services/byok_ai_service.dart';
 import 'widgets/byok_settings_sheet.dart';
 
-/// Phase 2: On-Device Campus Notes Assistant (RAG over chunked notes & PDFs).
+/// Phase 2: On-Device Campus Notes Assistant (RAG over chunked notes, slides & PDFs).
 ///
 /// Features:
-/// - Private per-subject Text-Note Library + PDF text import
-/// - Subject-scoped BM25/TF-IDF retrieval (100% offline capable, ₹0)
+/// - Private per-subject Text-Note Library + PDF text import + Slide annotation bridge
+/// - Subject-scoped BM25 retrieval (100% offline capable, ₹0)
 /// - Deterministic No-Answer Gate + clickable Source Reference passages
 /// - Persisted per-subject Chat History + optional encrypted BYOK AI synthesis
 class NotesAssistantScreen extends ConsumerStatefulWidget {
@@ -35,6 +35,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final TextEditingController _queryController = TextEditingController();
+  final ScrollController _chatScrollController = ScrollController();
   bool _sending = false;
   bool _importingPdf = false;
 
@@ -48,7 +49,20 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
   void dispose() {
     _tabController.dispose();
     _queryController.dispose();
+    _chatScrollController.dispose();
     super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_chatScrollController.hasClients) {
+        _chatScrollController.animateTo(
+          _chatScrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
 
   Future<void> _sendQuery([String? preset]) async {
@@ -63,14 +77,17 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
       await ref
           .read(chatHistoryProvider(widget.subjectId).notifier)
           .askQuestion(text);
+      _scrollToBottom();
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
-  Future<void> _showAddTextNoteSheet() async {
-    final titleCtrl = TextEditingController();
-    final contentCtrl = TextEditingController();
+  Future<void> _showNoteEditorSheet({NoteItem? existing}) async {
+    final isEditing = existing != null;
+    final isPdf = existing?.sourceType == NoteSourceType.pdf;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final contentCtrl = TextEditingController(text: existing?.content ?? '');
 
     await showModalBottomSheet<void>(
       context: context,
@@ -89,72 +106,99 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
               border: Border.all(color: border),
             ),
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'New Course Note',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Automatically chunked & indexed locally for instant Q&A.',
-                  style: Theme.of(ctx).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Note Title',
-                    hintText: 'e.g. Unit 2 — Deadlock Prevention',
-                    border: OutlineInputBorder(
-                      borderRadius:
-                          BorderRadius.circular(AppTheme.innerTileRadius),
-                    ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isPdf
+                        ? 'Extracted PDF Text'
+                        : isEditing
+                            ? 'Edit Course Note'
+                            : 'New Course Note',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: contentCtrl,
-                  minLines: 4,
-                  maxLines: 8,
-                  decoration: InputDecoration(
-                    labelText: 'Note Content',
-                    hintText: 'Paste or type lecture points, formulas, definitions...',
-                    alignLabelWithHint: true,
-                    border: OutlineInputBorder(
-                      borderRadius:
-                          BorderRadius.circular(AppTheme.innerTileRadius),
-                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isPdf
+                        ? 'Page-indexed locally (${existing!.pageCount} page(s)).'
+                        : 'Automatically chunked & indexed locally for instant Q&A.',
+                    style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.indigo,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: titleCtrl,
+                    readOnly: isPdf,
+                    decoration: InputDecoration(
+                      labelText: 'Note Title',
+                      hintText: 'e.g. Unit 2 — Deadlock Prevention',
+                      border: OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.innerTileRadius),
                       ),
                     ),
-                    onPressed: () async {
-                      if (contentCtrl.text.trim().isEmpty) return;
-                      await ref
-                          .read(notesBySubjectProvider(widget.subjectId).notifier)
-                          .addTextNote(
-                            title: titleCtrl.text,
-                            content: contentCtrl.text,
-                          );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
-                    child: const Text('Save & Index Note'),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: contentCtrl,
+                    readOnly: isPdf,
+                    minLines: 4,
+                    maxLines: 10,
+                    decoration: InputDecoration(
+                      labelText: 'Content',
+                      hintText:
+                          'Paste or type lecture points, formulas, definitions...',
+                      alignLabelWithHint: true,
+                      border: OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.innerTileRadius),
+                      ),
+                    ),
+                  ),
+                  if (!isPdf) ...[
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.indigo,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.pillRadius),
+                          ),
+                        ),
+                        onPressed: () async {
+                          if (contentCtrl.text.trim().isEmpty) return;
+                          final notifier = ref.read(
+                            notesBySubjectProvider(widget.subjectId).notifier,
+                          );
+                          if (isEditing) {
+                            await notifier.updateTextNote(
+                              existing,
+                              title: titleCtrl.text,
+                              content: contentCtrl.text,
+                            );
+                          } else {
+                            await notifier.addTextNote(
+                              title: titleCtrl.text,
+                              content: contentCtrl.text,
+                            );
+                          }
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                        child: Text(
+                          isEditing
+                              ? 'Update & Re-Index Note'
+                              : 'Save & Index Note',
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         );
@@ -202,6 +246,34 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
       }
     } finally {
       if (mounted) setState(() => _importingPdf = false);
+    }
+  }
+
+  Future<void> _confirmClearHistory() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear chat history?'),
+        content: const Text(
+          'This removes all past Q&A messages for this subject while keeping your saved notes and PDFs.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref
+          .read(chatHistoryProvider(widget.subjectId).notifier)
+          .clearHistory();
     }
   }
 
@@ -278,7 +350,8 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                 ),
                 child: SelectableText(
                   refItem.excerpt,
-                  style: Theme.of(ctx).textTheme.bodyLarge?.copyWith(height: 1.5),
+                  style:
+                      Theme.of(ctx).textTheme.bodyLarge?.copyWith(height: 1.5),
                 ),
               ),
             ],
@@ -337,7 +410,8 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
               decoration: BoxDecoration(
                 color: AppColors.cyan.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-                border: Border.all(color: AppColors.cyan.withValues(alpha: 0.4)),
+                border:
+                    Border.all(color: AppColors.cyan.withValues(alpha: 0.4)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -359,11 +433,9 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
           IconButton(
             tooltip: 'Clear Chat History',
             icon: const Icon(Icons.delete_sweep_outlined, size: 20),
-            onPressed: () async {
+            onPressed: () {
               HapticFeedback.selectionClick();
-              await ref
-                  .read(chatHistoryProvider(widget.subjectId).notifier)
-                  .clearHistory();
+              _confirmClearHistory();
             },
           ),
         ],
@@ -372,8 +444,14 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
           indicatorColor: accent,
           labelColor: accent,
           tabs: const [
-            Tab(icon: Icon(Icons.auto_awesome_rounded, size: 18), text: 'Ask Notes'),
-            Tab(icon: Icon(Icons.library_books_outlined, size: 18), text: 'Notes & PDFs'),
+            Tab(
+              icon: Icon(Icons.auto_awesome_rounded, size: 18),
+              text: 'Ask Notes',
+            ),
+            Tab(
+              icon: Icon(Icons.library_books_outlined, size: 18),
+              text: 'Notes & PDFs',
+            ),
           ],
         ),
       ),
@@ -389,6 +467,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
 
   Widget _buildAskTab(BuildContext context, Color accent) {
     final chatAsync = ref.watch(chatHistoryProvider(widget.subjectId));
+    final notes = ref.watch(notesBySubjectProvider(widget.subjectId)).valueOrNull ?? [];
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
@@ -401,6 +480,10 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
             error: (e, _) => Center(child: Text('Error: $e')),
             data: (messages) {
               if (messages.isEmpty) {
+                final suggestions = <String>[
+                  for (final n in notes.take(2)) 'Summarize ${n.title}',
+                  'Who won the 2026 World Cup?',
+                ];
                 return ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
@@ -427,8 +510,8 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Ask questions strictly grounded in this subject\'s notes & PDFs. '
-                            'Shows exact supporting passages, and triggers a No-Answer Gate if your notes don\'t cover the topic.',
+                            'Searches this subject\'s private notes, imported PDFs, and slide annotations locally. '
+                            'Shows verifiable supporting passages, and triggers a No-Answer Gate when topics aren\'t covered.',
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                           const SizedBox(height: 14),
@@ -436,19 +519,11 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              _SuggestionChip(
-                                label: 'Explain Banker\'s Algorithm',
-                                onTap: () => _sendQuery('Explain Banker\'s Algorithm'),
-                              ),
-                              _SuggestionChip(
-                                label: 'What is Belady\'s anomaly?',
-                                onTap: () => _sendQuery('What is Belady\'s anomaly?'),
-                              ),
-                              _SuggestionChip(
-                                label: 'Who won the 2026 World Cup?',
-                                onTap: () =>
-                                    _sendQuery('Who won the 2026 World Cup?'),
-                              ),
+                              for (final s in suggestions)
+                                _SuggestionChip(
+                                  label: s,
+                                  onTap: () => _sendQuery(s),
+                                ),
                             ],
                           ),
                         ],
@@ -459,6 +534,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
               }
 
               return ListView.builder(
+                controller: _chatScrollController,
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
                 itemCount: messages.length,
                 itemBuilder: (context, index) {
@@ -637,7 +713,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                       borderRadius: BorderRadius.circular(AppTheme.pillRadius),
                     ),
                   ),
-                  onPressed: _showAddTextNoteSheet,
+                  onPressed: () => _showNoteEditorSheet(),
                   icon: const Icon(Icons.note_add_outlined, size: 18),
                   label: const Text('Add Text Note'),
                 ),
@@ -647,7 +723,9 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.cyan,
-                    side: BorderSide(color: AppColors.cyan.withValues(alpha: 0.5)),
+                    side: BorderSide(
+                      color: AppColors.cyan.withValues(alpha: 0.5),
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.pillRadius),
                     ),
@@ -690,58 +768,65 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
                   final note = notes[index];
-                  return Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-                      border: Border.all(color: border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              note.sourceType == NoteSourceType.pdf
-                                  ? Icons.picture_as_pdf_rounded
-                                  : Icons.article_outlined,
-                              color: note.sourceType == NoteSourceType.pdf
-                                  ? AppColors.coral
-                                  : accent,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                note.title,
-                                style: Theme.of(context).textTheme.titleMedium,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
+                  return SpringTactile(
+                    onTap: () => _showNoteEditorSheet(existing: note),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.cardRadius),
+                        border: Border.all(color: border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                note.sourceType == NoteSourceType.pdf
+                                    ? Icons.picture_as_pdf_rounded
+                                    : Icons.article_outlined,
+                                color: note.sourceType == NoteSourceType.pdf
+                                    ? AppColors.coral
+                                    : accent,
                                 size: 18,
-                                color: AppColors.coral,
                               ),
-                              onPressed: () => ref
-                                  .read(notesBySubjectProvider(widget.subjectId)
-                                      .notifier)
-                                  .deleteNote(note),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          note.content,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  note.title,
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete note',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                  color: AppColors.coral,
+                                ),
+                                onPressed: () => ref
+                                    .read(
+                                      notesBySubjectProvider(widget.subjectId)
+                                          .notifier,
+                                    )
+                                    .deleteNote(note),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            note.content,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },

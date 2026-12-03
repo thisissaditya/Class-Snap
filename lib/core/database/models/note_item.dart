@@ -2,7 +2,8 @@ import 'dart:convert';
 
 enum NoteSourceType {
   text(0, 'Text Note'),
-  pdf(1, 'PDF');
+  pdf(1, 'PDF'),
+  slide(2, 'Captured Slide');
 
   const NoteSourceType(this.code, this.label);
   final int code;

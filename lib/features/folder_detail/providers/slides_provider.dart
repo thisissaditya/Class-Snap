@@ -196,6 +196,15 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
   }
 
   Future<void> setRevisionStatus(SlideItem slide, RevisionStatus status) async {
+    if (kIsWeb) {
+      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      if (idx != -1) {
+        _webPreviewSlides[idx] =
+            _webPreviewSlides[idx].copyWith(revisionStatus: status);
+      }
+      await refresh();
+      return;
+    }
     await DbHelper.instance.updateSlide(slide.copyWith(revisionStatus: status));
     await refresh();
     ref.invalidate(subjectsProvider);

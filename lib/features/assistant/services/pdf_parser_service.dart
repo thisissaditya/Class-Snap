@@ -16,11 +16,16 @@ class ParsedPdfResult {
 
 /// Validates and extracts page-numbered text chunks from local PDF bytes.
 ///
-/// Security: checks `%PDF-` magic bytes and enforces a 10 MB cap before parsing.
+/// Security:
+/// - Checks `%PDF-` magic bytes before instantiating the parser
+/// - Enforces a 10 MB file size cap and 250-page limit (anti-DoS / OOM)
+/// - Strips NUL bytes and unsafe ASCII control chars prior to SQLite FTS5 indexing
 class PdfParserService {
   PdfParserService._();
 
   static const int maxPdfBytes = 10 * 1024 * 1024; // 10 MB
+  static const int maxPdfPages = 250;
+  static const int maxTextNoteChars = 200000;
 
   static bool hasPdfMagicBytes(Uint8List bytes) {
     if (bytes.length < 5) return false;
@@ -32,7 +37,19 @@ class PdfParserService {
         bytes[4] == 0x2D;
   }
 
+  /// Strips NUL bytes and non-printable ASCII control characters while
+  /// preserving standard whitespace (`\n`, `\r`, `\t`).
+  static String sanitizeExtractedText(String raw) {
+    return raw
+        .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), ' ')
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .trim();
+  }
+
   static ParsedPdfResult extractPageChunks(Uint8List bytes) {
+    if (bytes.isEmpty) {
+      throw const FormatException('Selected PDF file is empty.');
+    }
     if (bytes.length > maxPdfBytes) {
       throw const FormatException('PDF exceeds 10 MB local limit.');
     }
@@ -42,16 +59,22 @@ class PdfParserService {
 
     final document = PdfDocument(inputBytes: bytes);
     try {
-      final extractor = PdfTextExtractor(document);
       final pageCount = document.pages.count;
+      if (pageCount > maxPdfPages) {
+        throw FormatException(
+          'PDF has $pageCount pages (max $maxPdfPages pages supported locally).',
+        );
+      }
+
+      final extractor = PdfTextExtractor(document);
       final fullBuffer = StringBuffer();
       final chunks = <({int chunkIndex, int? pageNumber, String content})>[];
       var runningIndex = 0;
 
       for (var p = 0; p < pageCount; p++) {
-        final pageText = extractor
-            .extractText(startPageIndex: p, endPageIndex: p)
-            .trim();
+        final rawPageText =
+            extractor.extractText(startPageIndex: p, endPageIndex: p);
+        final pageText = sanitizeExtractedText(rawPageText);
         if (pageText.isEmpty) continue;
 
         fullBuffer.writeln('--- Page ${p + 1} ---\n$pageText\n');
