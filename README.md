@@ -21,12 +21,13 @@ Most student AI apps rely on a shared cloud database and embedded API keys, whic
 
 | Layer | Implementation | Why |
 |---|---|---|
-| **Storage & Search** | `sqflite` v2 + SQLite **FTS5** (`class_snap.db`) | Every phone holds its own database — no 512 MB shared ceiling, works offline in lecture halls. |
-| **Media Vault** | App-private `app_vault/` (`LocalFileService`) | Slides and `.m4a` voice memos stay isolated from the system gallery with portable relative paths. |
-| **On-Device RAG** | Pure-Dart BM25 + overlapping chunker (`RagEngine`) | Searches text notes, PDFs, and slide notes locally with plural normalization, phrase boosts, and a deterministic No-Answer Gate. |
+| **Storage & Search** | `sqflite` v2 + SQLite **FTS5** (`class_snap.db`) | Every phone holds its own database — no 512 MB shared ceiling, instant sanitized prefix search via `VaultSearchScreen`. |
+| **On-Device OCR** | `google_mlkit_text_recognition` (`OcrQueueService`) | Sequential background OCR indexes captured lecture slides automatically into `fts_slides` and RAG. |
+| **Media Vault** | App-private `app_vault/` (`LocalFileService`) | Slides and `.m4a` voice memos stay isolated from the system gallery with path-traversal protection. |
+| **On-Device RAG** | Pure-Dart BM25 + overlapping chunker (`RagEngine`) | Searches text notes, PDFs, and slide annotations locally with plural normalization, phrase boosts, and a deterministic No-Answer Gate. |
 | **Optional AI (BYOK)** | `flutter_secure_storage` + Gemini / Groq / Ollama | Bring your own free API key (stored in Android Keystore) or point to local Ollama. Works 100% locally even without a key. |
 | **Design & Motion** | `BentoGlowCard`, `FrostedGlassPill`, `Hero`, `AnimatedTheme`, `TactileScale` | Desktop Navigation Rail (`>=780px`), Asymmetric Hero Bento spotlight + Mobile frosted dock, hover/focus accessibility, reduced-motion support, and smooth 340ms theme morphs. |
-| **State & Routing** | `flutter_riverpod` + `go_router` | Reactive per-subject providers with smooth `320ms easeOutCubic` scale-slide transitions. |
+| **State & Routing** | `flutter_riverpod` + `go_router` | Reactive per-subject providers with smooth scale-slide transitions, Weekly Timetable auto-matcher, and Exam Revision Mode. |
 
 ---
 
@@ -57,7 +58,7 @@ cd Class-Snap
 flutter pub get
 ```
 
-Run static analysis and unit/widget tests (`11/11` tests covering RAG, path-isolation, SSRF, mobile/desktop shells, Folder & Assistant UI):
+Run static analysis and unit/widget tests (`15/15` tests covering RAG, OCR/FTS5 search, Timetable auto-match, Exam Revision, security guards & responsive UI):
 ```bash
 flutter analyze
 flutter test
@@ -99,9 +100,13 @@ lib/
 │       └── app_typography.dart           # Plus Jakarta Sans, Inter & tabular figures
 └── features/
     ├── dashboard/                        # Left Navigation Rail (>=780px), Hero Bento & frosted dock
-    ├── camera/                           # Photo-only capture overlay + 5-min voice note recorder
+    ├── camera/                           # Photo-only capture overlay, framing grid, AUTO timetable badge & 5-min voice notes
     ├── folder_detail/                    # Drag-to-reorder study list, grid view, status filters
-    ├── slide_viewer/                     # Pinch-zoom PhotoViewGallery, frosted HUD & VoiceNoteBar
+    ├── slide_viewer/                     # Pinch-zoom PhotoViewGallery, clarity contrast boost, status triage & VoiceNoteBar
+    ├── ocr/services/ocr_queue_service.dart  # On-device ML Kit background OCR queue into FTS5
+    ├── search/vault_search_screen.dart   # Instant offline FTS5 search across topics, OCR & notes
+    ├── timetable/                        # Weekly schedule CRUD & live Auto-Folder Matcher
+    ├── revision/revision_mode_screen.dart   # Active-recall Exam Revision Mode with voice memos & contrast boost
     └── assistant/
         ├── notes_assistant_screen.dart   # Segmented Ask Notes (RAG) + Notes & PDFs library tabs
         ├── providers/                    # Subject-scoped notes, slide-note bridge, chat, BYOK
@@ -111,8 +116,8 @@ lib/
         │   └── byok_ai_service.dart      # Encrypted BYOK (Gemini header / Groq / validated Ollama)
         └── widgets/byok_settings_sheet.dart
 test/
-├── rag_engine_test.dart                  # Chunking, subject scoping, No-Answer, SSRF & XSS/XML escaping
-└── widget_test.dart                      # Dashboard & NotesAssistantScreen citation/inspector widget tests
+├── rag_engine_test.dart                  # Chunking, subject scoping, No-Answer, SSRF, path isolation & Timetable
+└── widget_test.dart                      # Mobile/Desktop shells, Folder, Assistant, Timetable, Revision & Search UI tests
 ```
 
 ---
@@ -120,13 +125,13 @@ test/
 ## Roadmap
 
 - **Phase 1 — Core Vault (Complete):** Bento Subject Dashboard, Photo-Only Direct Camera, 5-Min Study Voice Notes, Subject Picker, Drag-to-Reorder Study Sequences, Pinch-Zoom Slide Viewer.
-- **Phase 2 — Campus Notes Assistant, UI Overhaul & Smarts (In Progress):**
-  - [x] Deep Midnight Bento UI, Frosted Glass Dock, Hero Motion & NotebookLM RAG UX
+- **Phase 2 — Campus Notes Assistant, UI Overhaul & Smarts (Complete):**
+  - [x] Adaptive Desktop Navigation Rail, Asymmetric Hero Bento, Frosted Glass Dock & Hover/Focus Accessibility
   - [x] Private per-subject Text-Note Library (create, edit, re-index, delete) & Chat History
   - [x] Unified On-Device BM25 RAG across Notes, PDFs & Slide Annotations + Source References & No-Answer Gate
   - [x] Page-aware PDF Text Parsing & Hardened Encrypted BYOK AI (Gemini / Groq / Ollama)
-  - [ ] Background ML Kit OCR queue into FTS5
-  - [ ] Weekly Timetable Auto-Matcher & Exam Revision Mode
+  - [x] Background ML Kit OCR queue into SQLite `fts_slides` + Instant FTS5 Vault Search
+  - [x] Weekly Timetable Auto-Matcher, Lecture Clarity Filter & Active-Recall Exam Revision Mode
 - **Phase 3 — Portability (Planned):** 1-Tap Notes-to-PDF Export, Burst Capture, Local ZIP Backup & Restore.
 
 ---

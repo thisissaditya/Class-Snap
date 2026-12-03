@@ -5,6 +5,7 @@ import '../../../core/database/db_helper.dart';
 import '../../../core/database/models/slide_item.dart';
 import '../../../core/storage/local_file_service.dart';
 import '../../dashboard/providers/subjects_provider.dart';
+import '../../ocr/services/ocr_queue_service.dart';
 
 /// Family provider loading ordered lecture slides for a given [subjectId].
 final slidesBySubjectProvider = AsyncNotifierProvider.family<
@@ -82,6 +83,7 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
     );
     await refresh();
     ref.invalidate(subjectsProvider);
+    OcrQueueService.instance.enqueueSlide(inserted, onIndexed: refresh);
     return inserted;
   }
 

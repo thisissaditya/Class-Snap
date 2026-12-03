@@ -33,6 +33,14 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
   late final PageController _pageController;
   late int _currentIndex;
   bool _drawerExpanded = false;
+  bool _clarityFilter = false;
+
+  static const ColorFilter _clarityMatrix = ColorFilter.matrix(<double>[
+    1.28, 0, 0, 0, -28,
+    0, 1.28, 0, 0, -28,
+    0, 0, 1.28, 0, -28,
+    0, 0, 0, 1, 0,
+  ]);
 
   @override
   void initState() {
@@ -86,7 +94,14 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                     heroAttributes: PhotoViewHeroAttributes(
                       tag: 'slide_${slide.id ?? idx}',
                     ),
-                    child: (slide.imageRelPath.startsWith('blob:') ||
+                    child: ColorFiltered(
+                      colorFilter: _clarityFilter
+                          ? _clarityMatrix
+                          : const ColorFilter.mode(
+                              Colors.transparent,
+                              BlendMode.dst,
+                            ),
+                      child: (slide.imageRelPath.startsWith('blob:') ||
                             slide.imageRelPath.startsWith('http'))
                         ? Center(
                             child: Image.network(
@@ -143,6 +158,7 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                         return Center(child: Image.file(file));
                       },
                     ),
+                    ),
                   );
                 },
               ),
@@ -181,21 +197,17 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                       ),
                       const Spacer(),
                       IconButton(
-                        tooltip: 'Straighten (Phase 2)',
-                        icon: const Icon(
-                          Icons.crop_rotate_rounded,
-                          color: Colors.white,
+                        tooltip: _clarityFilter
+                            ? 'Normal Contrast'
+                            : 'Lecture Clarity Boost',
+                        icon: Icon(
+                          Icons.contrast_rounded,
+                          color: _clarityFilter ? AppColors.cyan : Colors.white,
                           size: 20,
                         ),
                         onPressed: () {
                           HapticFeedback.selectionClick();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content:
-                                  Text('Back-Bench Straightener unlocks in Phase 2'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
+                          setState(() => _clarityFilter = !_clarityFilter);
                         },
                       ),
                       IconButton(
@@ -286,6 +298,31 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                                 )
                                 .removeAudioMemo(currentSlide);
                           },
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final st in RevisionStatus.values)
+                              ChoiceChip(
+                                label: Text(
+                                  st.label,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                selected: currentSlide.revisionStatus == st,
+                                onSelected: (_) {
+                                  HapticFeedback.selectionClick();
+                                  ref
+                                      .read(
+                                        slidesBySubjectProvider(
+                                          widget.subjectId,
+                                        ).notifier,
+                                      )
+                                      .setRevisionStatus(currentSlide, st);
+                                },
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 10),
                         GestureDetector(

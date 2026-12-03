@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/db_helper.dart';
 import '../../../core/database/models/subject.dart';
 import '../../../core/storage/local_file_service.dart';
+import '../../ocr/services/ocr_queue_service.dart';
+import '../../timetable/providers/timetable_provider.dart';
 
 /// Holds the currently selected subject ID for quick camera capture.
 final selectedSubjectIdProvider = StateProvider<int?>((ref) => null);
@@ -61,11 +64,19 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
     final subjects = kIsWeb
         ? List<Subject>.from(_webPreviewSubjects)
         : await _db.getSubjectsWithStats();
-    // Auto-select first subject if none is selected yet
+    // Auto-select Timetable matched subject if active, else first subject
     if (subjects.isNotEmpty && ref.read(selectedSubjectIdProvider) == null) {
+      final matchedSlot = ref.read(activeTimetableMatchProvider);
+      final matchedValid = matchedSlot != null &&
+          subjects.any((s) => s.id == matchedSlot.subjectId);
+      final targetId =
+          matchedValid ? matchedSlot.subjectId : subjects.first.id;
       Future.microtask(() {
-        ref.read(selectedSubjectIdProvider.notifier).state = subjects.first.id;
+        ref.read(selectedSubjectIdProvider.notifier).state = targetId;
       });
+    }
+    if (!kIsWeb) {
+      unawaited(OcrQueueService.instance.resumePending());
     }
     return subjects;
   }

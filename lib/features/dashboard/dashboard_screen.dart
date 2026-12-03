@@ -170,6 +170,14 @@ class DashboardScreen extends ConsumerWidget {
                                             );
                                           }
                                         },
+                                        onOpenSearch: () {
+                                          HapticFeedback.selectionClick();
+                                          context.push('/search');
+                                        },
+                                        onOpenTimetable: () {
+                                          HapticFeedback.selectionClick();
+                                          context.push('/timetable');
+                                        },
                                         onOpenByok: () {
                                           HapticFeedback.selectionClick();
                                           ByokSettingsSheet.show(context);
@@ -198,6 +206,9 @@ class DashboardScreen extends ConsumerWidget {
                                                   onOpenFolder: () =>
                                                       context.push(
                                                     '/folder/${activeSubject.id}',
+                                                  ),
+                                                  onRevise: () => context.push(
+                                                    '/revision/${activeSubject.id}',
                                                   ),
                                                   onAskNotes: () => context.push(
                                                     '/assistant/${activeSubject.id}',
@@ -230,6 +241,9 @@ class DashboardScreen extends ConsumerWidget {
                                               onOpenFolder: () => context.push(
                                                 '/folder/${activeSubject.id}',
                                               ),
+                                              onRevise: () => context.push(
+                                                '/revision/${activeSubject.id}',
+                                              ),
                                               onAskNotes: () => context.push(
                                                 '/assistant/${activeSubject.id}',
                                               ),
@@ -240,6 +254,8 @@ class DashboardScreen extends ConsumerWidget {
                                               subjectCount: subjectsList.length,
                                               totalSlides: totalSlides,
                                               overallPercent: overallPercent,
+                                              onOpenTimetable: () =>
+                                                  context.push('/timetable'),
                                             ),
                                           ],
                                         ),
@@ -519,6 +535,13 @@ class DashboardScreen extends ConsumerWidget {
                       context.push('/assistant/${activeSubject!.id}');
                     }
                   },
+                  onOpenSearch: () => context.push('/search'),
+                  onOpenTimetable: () => context.push('/timetable'),
+                  onOpenRevision: () {
+                    if (activeSubject?.id != null) {
+                      context.push('/revision/${activeSubject!.id}');
+                    }
+                  },
                   onNewSubject: () => SubjectPickerSheet.show(
                     context,
                     activeSubjectId: selectedId,
@@ -652,6 +675,9 @@ class _DesktopNavigationRail extends StatelessWidget {
     required this.onSelectSubject,
     required this.onOpenFolder,
     required this.onOpenAssistant,
+    required this.onOpenSearch,
+    required this.onOpenTimetable,
+    required this.onOpenRevision,
     required this.onNewSubject,
     required this.onOpenByok,
     required this.onToggleTheme,
@@ -664,6 +690,9 @@ class _DesktopNavigationRail extends StatelessWidget {
   final ValueChanged<Subject> onSelectSubject;
   final ValueChanged<Subject> onOpenFolder;
   final VoidCallback onOpenAssistant;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenTimetable;
+  final VoidCallback onOpenRevision;
   final VoidCallback onNewSubject;
   final VoidCallback onOpenByok;
   final VoidCallback onToggleTheme;
@@ -793,6 +822,27 @@ class _DesktopNavigationRail extends StatelessWidget {
                   label: 'Ask Active Notes',
                   accent: AppColors.cyan,
                   onTap: onOpenAssistant,
+                ),
+                const SizedBox(height: 4),
+                _RailActionTile(
+                  icon: Icons.search_rounded,
+                  label: 'FTS5 Vault Search',
+                  accent: AppColors.indigo,
+                  onTap: onOpenSearch,
+                ),
+                const SizedBox(height: 4),
+                _RailActionTile(
+                  icon: Icons.psychology_rounded,
+                  label: 'Exam Revision Mode',
+                  accent: AppColors.mint,
+                  onTap: onOpenRevision,
+                ),
+                const SizedBox(height: 4),
+                _RailActionTile(
+                  icon: Icons.calendar_today_rounded,
+                  label: 'Weekly Timetable',
+                  accent: AppColors.amber,
+                  onTap: onOpenTimetable,
                 ),
                 const SizedBox(height: 4),
                 _RailActionTile(
@@ -1126,6 +1176,8 @@ class _MobileHeader extends StatelessWidget {
     required this.activeSubject,
     required this.onToggleTheme,
     required this.onOpenAssistant,
+    required this.onOpenSearch,
+    required this.onOpenTimetable,
     required this.onOpenByok,
   });
 
@@ -1134,6 +1186,8 @@ class _MobileHeader extends StatelessWidget {
   final Subject? activeSubject;
   final VoidCallback onToggleTheme;
   final VoidCallback onOpenAssistant;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenTimetable;
   final VoidCallback onOpenByok;
 
   @override
@@ -1178,17 +1232,22 @@ class _MobileHeader extends StatelessWidget {
           ),
         ),
         _HeaderIconButton(
+          icon: Icons.search_rounded,
+          tooltip: 'Instant FTS5 Search',
+          onTap: onOpenSearch,
+        ),
+        const SizedBox(width: 8),
+        _HeaderIconButton(
+          icon: Icons.calendar_today_rounded,
+          tooltip: 'Weekly Timetable Auto-Matcher',
+          onTap: onOpenTimetable,
+        ),
+        const SizedBox(width: 8),
+        _HeaderIconButton(
           icon: isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
           tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
           animatedKey: ValueKey(isDark),
           onTap: onToggleTheme,
-        ),
-        const SizedBox(width: 8),
-        _HeaderIconButton(
-          icon: Icons.auto_awesome_rounded,
-          accent: AppColors.cyan,
-          tooltip: 'Campus Notes Assistant (RAG)',
-          onTap: onOpenAssistant,
         ),
         const SizedBox(width: 8),
         _HeaderIconButton(
@@ -1206,6 +1265,7 @@ class _ActiveSpotlightCard extends StatelessWidget {
     required this.subject,
     required this.accent,
     required this.onOpenFolder,
+    required this.onRevise,
     required this.onAskNotes,
     required this.onSnapPhoto,
   });
@@ -1213,6 +1273,7 @@ class _ActiveSpotlightCard extends StatelessWidget {
   final Subject subject;
   final Color accent;
   final VoidCallback onOpenFolder;
+  final VoidCallback onRevise;
   final VoidCallback onAskNotes;
   final VoidCallback onSnapPhoto;
 
@@ -1334,6 +1395,12 @@ class _ActiveSpotlightCard extends StatelessWidget {
                 accent: accent,
                 filled: true,
                 onTap: onOpenFolder,
+              ),
+              _SpotlightPillButton(
+                icon: Icons.psychology_rounded,
+                label: 'Revise',
+                accent: AppColors.mint,
+                onTap: onRevise,
               ),
               _SpotlightPillButton(
                 icon: Icons.auto_awesome_rounded,
@@ -1498,11 +1565,13 @@ class _CompactVaultStrip extends StatelessWidget {
     required this.subjectCount,
     required this.totalSlides,
     required this.overallPercent,
+    required this.onOpenTimetable,
   });
 
   final int subjectCount;
   final int totalSlides;
   final int overallPercent;
+  final VoidCallback onOpenTimetable;
 
   @override
   Widget build(BuildContext context) {
@@ -1522,22 +1591,27 @@ class _CompactVaultStrip extends StatelessWidget {
         children: [
           Flexible(
             child: Text(
-              '$subjectCount subjects · $totalSlides slides',
+              '$subjectCount subjects · $totalSlides slides · $overallPercent% mastered',
               overflow: TextOverflow.ellipsis,
               style:
                   AppTypography.tabular(Theme.of(context).textTheme.bodySmall),
             ),
           ),
           const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              '$overallPercent% mastered',
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.end,
-              style: AppTypography.tabular(
-                const TextStyle(
-                  color: AppColors.cyan,
-                  fontSize: 12,
+          SpringTactile(
+            onTap: onOpenTimetable,
+            focusBorderRadius: AppTheme.pillRadius,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.amber.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+              ),
+              child: const Text(
+                'Timetable',
+                style: TextStyle(
+                  color: AppColors.amber,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1554,14 +1628,12 @@ class _HeaderIconButton extends StatefulWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.accent,
     this.animatedKey,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-  final Color? accent;
   final Key? animatedKey;
 
   @override
@@ -1574,12 +1646,10 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tint = widget.accent;
     final iconWidget = Icon(
       widget.icon,
       key: widget.animatedKey,
       size: 20,
-      color: tint,
     );
 
     return SpringTactile(
@@ -1594,22 +1664,20 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: tint != null
-                ? tint.withValues(alpha: _hovered ? 0.22 : 0.14)
-                : (isDark
-                    ? (_hovered
-                        ? AppColors.darkSurfaceElevated
-                        : AppColors.darkSurface)
-                    : (_hovered
-                        ? AppColors.lightCanvas
-                        : AppColors.lightSurface)),
+            color: isDark
+                ? (_hovered
+                    ? AppColors.darkSurfaceElevated
+                    : AppColors.darkSurface)
+                : (_hovered ? AppColors.lightCanvas : AppColors.lightSurface),
             borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
             border: Border.all(
-              color: tint != null
-                  ? tint.withValues(alpha: _hovered ? 0.6 : 0.36)
-                  : (isDark
-                      ? (_hovered ? AppColors.indigo.withValues(alpha: 0.45) : AppColors.darkBorder)
-                      : (_hovered ? AppColors.indigo.withValues(alpha: 0.45) : AppColors.lightBorder)),
+              color: isDark
+                  ? (_hovered
+                      ? AppColors.indigo.withValues(alpha: 0.45)
+                      : AppColors.darkBorder)
+                  : (_hovered
+                      ? AppColors.indigo.withValues(alpha: 0.45)
+                      : AppColors.lightBorder),
             ),
           ),
           child: widget.animatedKey == null

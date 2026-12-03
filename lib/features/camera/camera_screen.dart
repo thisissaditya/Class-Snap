@@ -17,6 +17,7 @@ import '../../core/theme/app_typography.dart';
 import '../dashboard/providers/subjects_provider.dart';
 import '../dashboard/widgets/subject_picker_sheet.dart';
 import '../folder_detail/providers/slides_provider.dart';
+import '../timetable/providers/timetable_provider.dart';
 
 /// Screen 2: Minimalist Photo-Only Direct-Capture Camera Overlay.
 ///
@@ -39,6 +40,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   bool _initializing = true;
   String? _cameraError;
   bool _flashOn = false;
+  bool _framingGrid = false;
   bool _capturing = false;
   int _sessionSnapCount = 0;
   File? _lastSnappedFile;
@@ -327,12 +329,15 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   Widget build(BuildContext context) {
     final subjects = ref.watch(subjectsProvider).valueOrNull ?? [];
     final selectedId = ref.watch(selectedSubjectIdProvider);
+    final liveSlot = ref.watch(activeTimetableMatchProvider);
     final activeSubject = subjects.isEmpty
         ? null
         : subjects.firstWhere(
             (s) => s.id == selectedId,
             orElse: () => subjects.first,
           );
+    final isTimetableMatch =
+        liveSlot != null && activeSubject?.id == liveSlot.subjectId;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -409,7 +414,28 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
               ),
             )
           else
-            CameraPreview(_controller!),
+            Stack(
+              fit: StackFit.expand,
+              children: [
+                CameraPreview(_controller!),
+                if (_framingGrid)
+                  IgnorePointer(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 110,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: AppColors.cyan.withValues(alpha: 0.55),
+                          width: 1.5,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
 
           // Top Floating Bar: Close + Subject Pill + Photo-Only Badge
           Positioned(
@@ -463,6 +489,28 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                             fontSize: 13.5,
                           ),
                         ),
+                        if (isTimetableMatch) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.mint.withValues(alpha: 0.22),
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.pillRadius),
+                            ),
+                            child: const Text(
+                              'AUTO',
+                              style: TextStyle(
+                                color: AppColors.mint,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 4),
                         const Icon(
                           Icons.keyboard_arrow_down_rounded,
@@ -561,15 +609,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                 ),
                 const SizedBox(height: 12),
                 _GlassCircleButton(
-                  icon: Icons.crop_free_rounded,
+                  icon: Icons.grid_on_rounded,
+                  active: _framingGrid,
+                  activeColor: AppColors.cyan,
                   onTap: () {
                     HapticFeedback.selectionClick();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Auto-Crop Straightener unlocks in Phase 2'),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
+                    setState(() => _framingGrid = !_framingGrid);
                   },
                 ),
                 const SizedBox(height: 12),

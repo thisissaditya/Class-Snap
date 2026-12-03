@@ -84,13 +84,50 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
           SpringTactile(
             onTap: () {
               HapticFeedback.selectionClick();
+              context.push('/revision/${widget.subjectId}');
+            },
+            focusBorderRadius: AppTheme.pillRadius,
+            semanticLabel: 'Exam Revision Mode',
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.mint.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                border: Border.all(color: AppColors.mint.withValues(alpha: 0.4)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.psychology_rounded,
+                    color: AppColors.mint,
+                    size: 14,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Revise',
+                    style: TextStyle(
+                      color: AppColors.mint,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          SpringTactile(
+            onTap: () {
+              HapticFeedback.selectionClick();
               context.push('/assistant/${widget.subjectId}');
             },
             focusBorderRadius: AppTheme.pillRadius,
             semanticLabel: 'Ask Notes Assistant',
             child: Container(
               margin: const EdgeInsets.symmetric(vertical: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
               decoration: BoxDecoration(
                 color: AppColors.cyan.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(AppTheme.pillRadius),
@@ -104,7 +141,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                     color: AppColors.cyan,
                     size: 14,
                   ),
-                  SizedBox(width: 5),
+                  SizedBox(width: 4),
                   Text(
                     'Ask Notes',
                     style: TextStyle(
@@ -117,7 +154,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: _ViewModePill(

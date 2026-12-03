@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:class_snap/core/database/models/note_item.dart';
+import 'package:class_snap/core/database/models/timetable_slot.dart';
 import 'package:class_snap/core/storage/local_file_service.dart';
 import 'package:class_snap/features/assistant/services/byok_ai_service.dart';
 import 'package:class_snap/features/assistant/services/pdf_parser_service.dart';
@@ -188,6 +189,25 @@ void main() {
         () => LocalFileService.instance.resolveRelativeFile('/abs/path/secret.jpg'),
         throwsArgumentError,
       );
+    });
+
+    test('TimetableSlot matches active weekday and time range with 5-min buffer', () {
+      const slot = TimetableSlot(
+        id: 1,
+        subjectId: 1,
+        dayOfWeek: DateTime.monday,
+        startMinutes: 10 * 60,
+        endMinutes: 11 * 60,
+      );
+
+      expect(slot.dayLabel, 'Mon');
+      expect(slot.timeRangeLabel, '10:00 AM – 11:00 AM');
+      // 9:57 AM Monday (inside 5-min buffer)
+      expect(slot.matchesDateTime(DateTime(2026, 11, 30, 9, 57)), isTrue);
+      // 10:30 AM Tuesday (wrong weekday)
+      expect(slot.matchesDateTime(DateTime(2026, 12, 1, 10, 30)), isFalse);
+      // 11:20 AM Monday (outside buffer)
+      expect(slot.matchesDateTime(DateTime(2026, 11, 30, 11, 20)), isFalse);
     });
   });
 }

@@ -2,12 +2,17 @@ import 'package:class_snap/app.dart';
 import 'package:class_snap/core/database/models/note_item.dart';
 import 'package:class_snap/core/database/models/slide_item.dart';
 import 'package:class_snap/core/database/models/subject.dart';
+import 'package:class_snap/core/database/models/timetable_slot.dart';
 import 'package:class_snap/features/assistant/notes_assistant_screen.dart';
 import 'package:class_snap/features/assistant/providers/assistant_provider.dart';
 import 'package:class_snap/features/assistant/services/byok_ai_service.dart';
 import 'package:class_snap/features/dashboard/providers/subjects_provider.dart';
 import 'package:class_snap/features/folder_detail/folder_detail_screen.dart';
 import 'package:class_snap/features/folder_detail/providers/slides_provider.dart';
+import 'package:class_snap/features/revision/revision_mode_screen.dart';
+import 'package:class_snap/features/search/vault_search_screen.dart';
+import 'package:class_snap/features/timetable/providers/timetable_provider.dart';
+import 'package:class_snap/features/timetable/timetable_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,10 +94,27 @@ class _FakeSlidesNotifier extends SlidesBySubjectNotifier {
           topicLabel: 'Deadlock Prevention',
           imageRelPath: 'demo://slide_1',
           sortOrder: 0,
-          revisionStatus: RevisionStatus.mastered,
+          revisionStatus: RevisionStatus.pending,
           capturedAt: 1,
         ),
       ];
+}
+
+class _FakeTimetableNotifier extends TimetableNotifier {
+  @override
+  Future<List<TimetableSlot>> build() async {
+    final now = DateTime.now();
+    final mins = now.hour * 60 + now.minute;
+    return [
+      TimetableSlot(
+        id: 1,
+        subjectId: 1,
+        dayOfWeek: now.weekday,
+        startMinutes: (mins - 10).clamp(0, 23 * 60),
+        endMinutes: (mins + 50).clamp(30, 23 * 60 + 55),
+      ),
+    ];
+  }
 }
 
 void main() {
@@ -189,5 +211,64 @@ void main() {
 
     expect(find.text('91% match'), findsOneWidget);
     expect(find.text('Banker algorithm checks safe sequence.'), findsOneWidget);
+  });
+
+  testWidgets('TimetableScreen shows live match & scheduled slot',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subjectsProvider.overrideWith(_FakeSubjectsNotifier.new),
+          timetableProvider.overrideWith(_FakeTimetableNotifier.new),
+        ],
+        child: const MaterialApp(
+          home: TimetableScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Weekly Timetable'), findsOneWidget);
+    expect(find.text('Live Match · Operating Systems'), findsOneWidget);
+    expect(find.text('NOW'), findsOneWidget);
+  });
+
+  testWidgets('RevisionModeScreen shows revision card & active recall reveal',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subjectsProvider.overrideWith(_FakeSubjectsNotifier.new),
+          slidesBySubjectProvider.overrideWith(_FakeSlidesNotifier.new),
+        ],
+        child: const MaterialApp(
+          home: RevisionModeScreen(subjectId: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Operating Systems Revision'), findsOneWidget);
+    expect(find.text('Card 1 of 1 in queue'), findsOneWidget);
+    await tester.tap(find.text('Tap to reveal topic, notes & OCR'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deadlock Prevention'), findsWidgets);
+  });
+
+  testWidgets('VaultSearchScreen renders search prompt cleanly',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subjectsProvider.overrideWith(_FakeSubjectsNotifier.new),
+        ],
+        child: const MaterialApp(
+          home: VaultSearchScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Instant FTS5 Search'), findsOneWidget);
+    expect(find.text('Search Your Slide Vault'), findsOneWidget);
   });
 }

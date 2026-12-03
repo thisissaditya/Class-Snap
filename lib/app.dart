@@ -7,7 +7,10 @@ import 'features/assistant/notes_assistant_screen.dart';
 import 'features/camera/camera_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/folder_detail/folder_detail_screen.dart';
+import 'features/revision/revision_mode_screen.dart';
+import 'features/search/vault_search_screen.dart';
 import 'features/slide_viewer/slide_viewer_screen.dart';
+import 'features/timetable/timetable_screen.dart';
 
 final _router = GoRouter(
   initialLocation: '/',
@@ -57,6 +60,30 @@ final _router = GoRouter(
         return _fadeSlidePage(
           key: state.pageKey,
           child: NotesAssistantScreen(subjectId: subjectId),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/search',
+      pageBuilder: (context, state) => _fadeSlidePage(
+        key: state.pageKey,
+        child: const VaultSearchScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/timetable',
+      pageBuilder: (context, state) => _fadeSlidePage(
+        key: state.pageKey,
+        child: const TimetableScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/revision/:subjectId',
+      pageBuilder: (context, state) {
+        final subjectId = int.parse(state.pathParameters['subjectId']!);
+        return _fadeSlidePage(
+          key: state.pageKey,
+          child: RevisionModeScreen(subjectId: subjectId),
         );
       },
     ),

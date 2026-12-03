@@ -4,6 +4,7 @@ import '../../features/assistant/services/rag_engine.dart';
 import 'models/note_item.dart';
 import 'models/slide_item.dart';
 import 'models/subject.dart';
+import 'models/timetable_slot.dart';
 
 /// Singleton SQLite + FTS5 database helper for Class Snap.
 ///
@@ -454,5 +455,101 @@ class DbHelper {
       where: 'subject_id = ?',
       whereArgs: [subjectId],
     );
+  }
+
+  // ── Phase 2: OCR Status, FTS5 Search & Weekly Timetable ────────────────────
+
+  Future<List<SlideItem>> getPendingOcrSlides() async {
+    final db = await database;
+    final rows = await db.query(
+      'slides',
+      where: 'ocr_status = ?',
+      whereArgs: [OcrStatus.pending.code],
+      orderBy: 'captured_at DESC',
+    );
+    return rows.map(SlideItem.fromMap).toList();
+  }
+
+  Future<void> updateSlideOcr({
+    required int slideId,
+    required String ocrText,
+    required OcrStatus status,
+  }) async {
+    final db = await database;
+    await db.update(
+      'slides',
+      {
+        'ocr_text': ocrText,
+        'ocr_status': status.code,
+      },
+      where: 'id = ?',
+      whereArgs: [slideId],
+    );
+  }
+
+  /// Safe FTS5 prefix search across `topic_label`, `ocr_text`, and `note_text`.
+  /// Sanitizes user queries so FTS5 operators (`*`, `"`, `:`, `OR`) never crash.
+  Future<List<SlideItem>> searchSlidesFts(
+    String rawQuery, {
+    int? subjectId,
+  }) async {
+    final tokens = RegExp(r'[a-zA-Z0-9]+')
+        .allMatches(rawQuery.trim())
+        .map((m) => '${m.group(0)!}*')
+        .toList();
+    if (tokens.isEmpty) return const [];
+
+    final ftsMatch = tokens.join(' ');
+    final db = await database;
+
+    final sql = subjectId == null
+        ? '''
+          SELECT s.*
+          FROM slides s
+          INNER JOIN fts_slides f ON f.slide_id = s.id
+          WHERE fts_slides MATCH ?
+          ORDER BY rank, s.sort_order ASC
+          LIMIT 50;
+          '''
+        : '''
+          SELECT s.*
+          FROM slides s
+          INNER JOIN fts_slides f ON f.slide_id = s.id
+          WHERE fts_slides MATCH ? AND s.subject_id = ?
+          ORDER BY rank, s.sort_order ASC
+          LIMIT 50;
+          ''';
+
+    final rows = await db.rawQuery(
+      sql,
+      subjectId == null ? [ftsMatch] : [ftsMatch, subjectId],
+    );
+    return rows.map(SlideItem.fromMap).toList();
+  }
+
+  Future<List<TimetableSlot>> getTimetableSlots() async {
+    final db = await database;
+    final rows = await db.query(
+      'timetable',
+      orderBy: 'day_of_week ASC, start_minutes ASC',
+    );
+    return rows.map(TimetableSlot.fromMap).toList();
+  }
+
+  Future<TimetableSlot> insertTimetableSlot(TimetableSlot slot) async {
+    final db = await database;
+    final id = await db.insert('timetable', slot.toInsertMap());
+    return TimetableSlot(
+      id: id,
+      subjectId: slot.subjectId,
+      dayOfWeek: slot.dayOfWeek,
+      startMinutes: slot.startMinutes,
+      endMinutes: slot.endMinutes,
+    );
+  }
+
+  Future<void> deleteTimetableSlot(int slotId) async {
+    final db = await database;
+    await db.delete('timetable', where: 'id = ?', whereArgs: [slotId]);
   }
 }
