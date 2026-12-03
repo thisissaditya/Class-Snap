@@ -8,7 +8,6 @@ import 'package:photo_view/photo_view_gallery.dart';
 import '../../core/database/models/slide_item.dart';
 import '../../core/storage/local_file_service.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
@@ -214,22 +213,15 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                 ),
               ),
 
-              // Bottom Collapsible Context Sheet
+              // Bottom Frosted Glass Collapsible Context Sheet
               Positioned(
                 left: 12,
                 right: 12,
                 bottom: MediaQuery.paddingOf(context).bottom + 12,
-                child: AnimatedContainer(
-                  duration: AppMotion.heroTransition,
-                  curve: AppMotion.easeOutCubic,
+                child: FrostedGlassPill(
+                  forceDark: true,
+                  borderRadius: AppTheme.cardRadius,
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.frostedGlassDark,
-                    borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
-                    ),
-                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,

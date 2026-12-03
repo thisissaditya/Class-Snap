@@ -1,10 +1,12 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
+import 'app_motion.dart';
 import 'app_theme.dart';
 
 /// Eye-relaxing Midnight Bento & Daylight surface with subtle top-left radial
-/// accent wash, luminous hairline border, and gentle depth shadow in Light Mode.
+/// accent wash, luminous hairline border, hover highlight support, and soft
+/// elevation in Light Mode.
 class BentoGlowCard extends StatelessWidget {
   const BentoGlowCard({
     super.key,
@@ -14,6 +16,7 @@ class BentoGlowCard extends StatelessWidget {
     this.borderRadius = AppTheme.cardRadius,
     this.minHeight,
     this.glowIntensity = 0.14,
+    this.highlighted = false,
   });
 
   final Color accent;
@@ -22,25 +25,38 @@ class BentoGlowCard extends StatelessWidget {
   final double borderRadius;
   final double? minHeight;
   final double glowIntensity;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final baseSurface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final baseBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final boost = highlighted ? 0.06 : 0.0;
+    final reduced = AppMotion.reduceMotion(context);
 
-    return Container(
+    return AnimatedContainer(
+      duration: reduced ? Duration.zero : AppMotion.hoverTransition,
+      curve: AppMotion.easeOutCubic,
       constraints:
           minHeight != null ? BoxConstraints(minHeight: minHeight!) : null,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
         boxShadow: isDark
-            ? null
+            ? (highlighted
+                ? [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.14),
+                      blurRadius: 22,
+                      offset: const Offset(0, 8),
+                    ),
+                  ]
+                : null)
             : [
                 BoxShadow(
-                  color: accent.withValues(alpha: 0.08),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
+                  color: accent.withValues(alpha: highlighted ? 0.14 : 0.07),
+                  blurRadius: highlighted ? 22 : 16,
+                  offset: Offset(0, highlighted ? 8 : 5),
                 ),
               ],
         gradient: LinearGradient(
@@ -48,17 +64,23 @@ class BentoGlowCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: isDark
               ? [
-                  accent.withValues(alpha: glowIntensity * 2.1),
-                  baseBorder.withValues(alpha: 0.8),
+                  accent.withValues(
+                    alpha: ((glowIntensity + boost) * 2.2).clamp(0.0, 0.75),
+                  ),
+                  highlighted
+                      ? accent.withValues(alpha: 0.25)
+                      : baseBorder.withValues(alpha: 0.85),
                 ]
               : [
-                  accent.withValues(alpha: 0.28),
+                  accent.withValues(alpha: highlighted ? 0.45 : 0.26),
                   baseBorder,
                 ],
         ),
       ),
       padding: const EdgeInsets.all(1),
-      child: Container(
+      child: AnimatedContainer(
+        duration: reduced ? Duration.zero : AppMotion.hoverTransition,
+        curve: AppMotion.easeOutCubic,
         padding: padding,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(borderRadius - 1),
@@ -68,7 +90,7 @@ class BentoGlowCard extends StatelessWidget {
                   radius: 1.45,
                   colors: [
                     Color.alphaBlend(
-                      accent.withValues(alpha: glowIntensity),
+                      accent.withValues(alpha: glowIntensity + boost),
                       AppColors.darkSurfaceElevated,
                     ),
                     baseSurface,
@@ -79,11 +101,11 @@ class BentoGlowCard extends StatelessWidget {
                   end: Alignment.bottomRight,
                   colors: [
                     Color.alphaBlend(
-                      accent.withValues(alpha: 0.08),
+                      accent.withValues(alpha: 0.08 + boost),
                       baseSurface,
                     ),
                     Color.alphaBlend(
-                      accent.withValues(alpha: 0.03),
+                      accent.withValues(alpha: 0.03 + boost * 0.5),
                       baseSurface,
                     ),
                   ],
@@ -117,7 +139,7 @@ class FrostedGlassPill extends StatelessWidget {
     final fill =
         isDark ? AppColors.glassOverlayDark : AppColors.glassOverlayLight;
     final rim = isDark
-        ? Colors.white.withValues(alpha: 0.14)
+        ? Colors.white.withValues(alpha: 0.15)
         : AppColors.lightBorder.withValues(alpha: 0.95);
 
     return ClipRRect(

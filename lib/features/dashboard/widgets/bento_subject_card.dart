@@ -8,21 +8,23 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/bento_surface.dart';
 
-/// Eye-relaxing Midnight Bento & Daylight card for a Subject Folder with
-/// subtle ambient glow, linear mastery bar, animated ring, and Hero icon badge.
-class BentoSubjectCard extends StatelessWidget {
+/// Responsive, hover-lifted Bento card for a Subject Folder with subtle ambient
+/// accent wash, animated progress ring + bar, and Hero icon continuity.
+class BentoSubjectCard extends StatefulWidget {
   const BentoSubjectCard({
     super.key,
     required this.subject,
     required this.index,
     required this.onTap,
     this.onLongPress,
+    this.isSelected = false,
   });
 
   final Subject subject;
   final int index;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final bool isSelected;
 
   static IconData resolveIcon(String key) {
     return switch (key) {
@@ -36,39 +38,65 @@ class BentoSubjectCard extends StatelessWidget {
   }
 
   @override
+  State<BentoSubjectCard> createState() => _BentoSubjectCardState();
+}
+
+class _BentoSubjectCardState extends State<BentoSubjectCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = AppColors.fromHex(subject.colorHex);
+    final accent = AppColors.fromHex(widget.subject.colorHex);
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final textPrimary =
         isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
     final textMuted =
         isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final reduced = AppMotion.reduceMotion(context);
 
-    final isTall = index % 3 == 0;
-    final heroTag = 'subject_icon_${subject.id ?? index}';
-    final iconData = resolveIcon(subject.iconKey);
+    final isTall = widget.index % 3 == 0;
+    final heroTag = 'subject_icon_${widget.subject.id ?? widget.index}';
+    final iconData = BentoSubjectCard.resolveIcon(widget.subject.iconKey);
+    final highlighted = _hovered || widget.isSelected;
 
-    return SpringTactile(
-      onTap: onTap,
-      onLongPress: onLongPress,
+    Widget card = SpringTactile(
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      hoverLift: -3.0,
+      focusBorderRadius: AppTheme.cardRadius,
+      semanticLabel:
+          '${widget.subject.name}, ${widget.subject.slideCount} slides, ${widget.subject.revisionPercent}% mastered',
+      onHoverChanged: (hover) {
+        if (_hovered != hover) setState(() => _hovered = hover);
+      },
       child: BentoGlowCard(
         accent: accent,
-        minHeight: isTall ? 176 : 158,
+        minHeight: isTall ? 182 : 162,
         glowIntensity: isDark ? 0.14 : 0.08,
+        highlighted: highlighted,
         padding: EdgeInsets.zero,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppTheme.cardRadius - 1),
           child: Stack(
             children: [
-              // Subtle background watermark icon for visual depth
+              // Subtle background watermark icon
               Positioned(
                 right: -12,
                 top: 22,
-                child: Icon(
-                  iconData,
-                  size: 86,
-                  color: accent.withValues(alpha: isDark ? 0.045 : 0.055),
+                child: AnimatedScale(
+                  scale: highlighted && !reduced ? 1.08 : 1.0,
+                  duration: AppMotion.hoverTransition,
+                  curve: AppMotion.easeOutCubic,
+                  child: Icon(
+                    iconData,
+                    size: 88,
+                    color: accent.withValues(
+                      alpha: highlighted
+                          ? (isDark ? 0.08 : 0.09)
+                          : (isDark ? 0.045 : 0.055),
+                    ),
+                  ),
                 ),
               ),
               Padding(
@@ -77,7 +105,7 @@ class BentoSubjectCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Top Row: Hero subject icon badge + mastery ratio pill
+                    // Top Row: Hero badge + mastery ratio / hover cue
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -93,47 +121,68 @@ class BentoSubjectCard extends StatelessWidget {
                                 AppTheme.innerTileRadius,
                               ),
                               border: Border.all(
-                                color: accent.withValues(alpha: 0.40),
+                                color: accent.withValues(
+                                  alpha: highlighted ? 0.65 : 0.40,
+                                ),
                                 width: 1,
                               ),
                             ),
-                            child: Icon(
-                              iconData,
-                              color: accent,
-                              size: 20,
-                            ),
+                            child: Icon(iconData, color: accent, size: 20),
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color:
-                                accent.withValues(alpha: isDark ? 0.15 : 0.12),
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.pillRadius),
-                            border: Border.all(
-                              color: accent.withValues(alpha: 0.28),
-                            ),
-                          ),
-                          child: Text(
-                            '${subject.masteredCount}/${subject.slideCount}',
-                            style: AppTypography.tabular(
-                              TextStyle(
-                                color: accent,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(
+                                  alpha: isDark ? 0.15 : 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  AppTheme.pillRadius,
+                                ),
+                                border: Border.all(
+                                  color: accent.withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Text(
+                                '${widget.subject.masteredCount}/${widget.subject.slideCount}',
+                                style: AppTypography.tabular(
+                                  TextStyle(
+                                    color: accent,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                            AnimatedContainer(
+                              duration: AppMotion.hoverTransition,
+                              width: highlighted ? 22 : 0,
+                              child: AnimatedOpacity(
+                                opacity: highlighted ? 1.0 : 0.0,
+                                duration: AppMotion.hoverTransition,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 16,
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                     SizedBox(height: isTall ? 28 : 16),
 
-                    // Title + Slide count + Circular Progress Ring
+                    // Title + Slide count + Progress Ring
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -143,7 +192,7 @@ class BentoSubjectCard extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                subject.name,
+                                widget.subject.name,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
@@ -157,7 +206,7 @@ class BentoSubjectCard extends StatelessWidget {
                               ),
                               const SizedBox(height: 5),
                               Text(
-                                '${subject.slideCount} ${subject.slideCount == 1 ? 'slide' : 'slides'}',
+                                '${widget.subject.slideCount} ${widget.subject.slideCount == 1 ? 'slide' : 'slides'}',
                                 style: AppTypography.tabular(
                                   Theme.of(context)
                                       .textTheme
@@ -172,9 +221,9 @@ class BentoSubjectCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        _RevisionProgressRing(
-                          progress: subject.revisionProgress,
-                          percent: subject.revisionPercent,
+                        RevisionProgressRing(
+                          progress: widget.subject.revisionProgress,
+                          percent: widget.subject.revisionPercent,
                           accent: accent,
                           trackColor: border,
                           textColor: textPrimary,
@@ -183,7 +232,7 @@ class BentoSubjectCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
 
-                    // Sleek animated linear mastery progress strip
+                    // Animated horizontal mastery progress bar
                     ClipRRect(
                       borderRadius: BorderRadius.circular(AppTheme.pillRadius),
                       child: SizedBox(
@@ -191,15 +240,19 @@ class BentoSubjectCard extends StatelessWidget {
                         child: Stack(
                           children: [
                             Container(
-                              color: border.withValues(alpha: isDark ? 0.7 : 0.9),
+                              color:
+                                  border.withValues(alpha: isDark ? 0.7 : 0.9),
                             ),
                             TweenAnimationBuilder<double>(
                               tween: Tween(
                                 begin: 0,
-                                end: subject.revisionProgress.clamp(0.0, 1.0),
+                                end: widget.subject.revisionProgress
+                                    .clamp(0.0, 1.0),
                               ),
-                              duration: const Duration(milliseconds: 650),
-                              curve: Curves.easeOutCubic,
+                              duration: reduced
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 650),
+                              curve: AppMotion.easeOutCubic,
                               builder: (context, value, _) {
                                 return FractionallySizedBox(
                                   widthFactor: value,
@@ -209,7 +262,11 @@ class BentoSubjectCard extends StatelessWidget {
                                       gradient: LinearGradient(
                                         colors: [
                                           accent,
-                                          Color.lerp(accent, Colors.white, 0.25) ??
+                                          Color.lerp(
+                                                accent,
+                                                Colors.white,
+                                                0.25,
+                                              ) ??
                                               accent,
                                         ],
                                       ),
@@ -229,31 +286,39 @@ class BentoSubjectCard extends StatelessWidget {
           ),
         ),
       ),
-    )
-        .animate(delay: Duration(milliseconds: 40 * (index % 8)))
-        .fadeIn(duration: 320.ms, curve: Curves.easeOutCubic)
+    );
+
+    if (reduced) return card;
+
+    return card
+        .animate(delay: Duration(milliseconds: 38 * (widget.index % 8)))
+        .fadeIn(duration: 300.ms, curve: Curves.easeOutCubic)
         .scale(
-          begin: const Offset(0.95, 0.95),
+          begin: const Offset(0.96, 0.96),
           end: const Offset(1, 1),
-          duration: 340.ms,
+          duration: 320.ms,
           curve: Curves.easeOutCubic,
         )
         .slideY(
-          begin: 0.06,
+          begin: 0.05,
           end: 0,
-          duration: 340.ms,
+          duration: 320.ms,
           curve: Curves.easeOutCubic,
         );
   }
 }
 
-class _RevisionProgressRing extends StatelessWidget {
-  const _RevisionProgressRing({
+class RevisionProgressRing extends StatelessWidget {
+  const RevisionProgressRing({
+    super.key,
     required this.progress,
     required this.percent,
     required this.accent,
     required this.trackColor,
     required this.textColor,
+    this.size = 42,
+    this.strokeWidth = 3.4,
+    this.fontSize = 10.5,
   });
 
   final double progress;
@@ -261,29 +326,34 @@ class _RevisionProgressRing extends StatelessWidget {
   final Color accent;
   final Color trackColor;
   final Color textColor;
+  final double size;
+  final double strokeWidth;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
+    final reduced = AppMotion.reduceMotion(context);
     return SizedBox(
-      width: 42,
-      height: 42,
+      width: size,
+      height: size,
       child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: progress),
-        duration: const Duration(milliseconds: 680),
-        curve: Curves.easeOutCubic,
+        tween: Tween(begin: 0, end: progress.clamp(0.0, 1.0)),
+        duration: reduced ? Duration.zero : const Duration(milliseconds: 680),
+        curve: AppMotion.easeOutCubic,
         builder: (context, value, _) {
           return CustomPaint(
             painter: _RingPainter(
               progress: value,
               accent: accent,
               trackColor: trackColor,
+              strokeWidth: strokeWidth,
             ),
             child: Center(
               child: Text(
                 '$percent%',
                 style: AppTypography.tabular(
                   TextStyle(
-                    fontSize: 10.5,
+                    fontSize: fontSize,
                     fontWeight: FontWeight.w700,
                     color: textColor,
                   ),
@@ -302,15 +372,16 @@ class _RingPainter extends CustomPainter {
     required this.progress,
     required this.accent,
     required this.trackColor,
+    required this.strokeWidth,
   });
 
   final double progress;
   final Color accent;
   final Color trackColor;
+  final double strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const strokeWidth = 3.4;
     final center = Offset(size.width / 2, size.height / 2);
     final radius = (size.width - strokeWidth) / 2;
 

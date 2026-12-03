@@ -73,6 +73,9 @@ CustomTransitionPage<void> _fadeSlidePage({
     reverseTransitionDuration: const Duration(milliseconds: 260),
     child: child,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (AppMotion.reduceMotion(context)) {
+        return child;
+      }
       final curved = CurvedAnimation(
         parent: animation,
         curve: AppMotion.easeOutCubic,
@@ -80,10 +83,10 @@ CustomTransitionPage<void> _fadeSlidePage({
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(
-          scale: Tween<double>(begin: 0.965, end: 1.0).animate(curved),
+          scale: Tween<double>(begin: 0.97, end: 1.0).animate(curved),
           child: SlideTransition(
             position: Tween<Offset>(
-              begin: const Offset(0, 0.024),
+              begin: const Offset(0, 0.022),
               end: Offset.zero,
             ).animate(curved),
             child: child,

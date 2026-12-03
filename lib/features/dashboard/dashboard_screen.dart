@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +7,7 @@ import '../../app.dart';
 import '../../core/database/models/subject.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_states.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
@@ -16,7 +16,12 @@ import 'providers/subjects_provider.dart';
 import 'widgets/bento_subject_card.dart';
 import 'widgets/subject_picker_sheet.dart';
 
-/// Screen 1: Responsive Midnight Bento & Daylight Subject Dashboard (Home).
+/// Screen 1: Adaptive Arc/Craft Workspace Dashboard.
+///
+/// - Desktop & Tablet (`>= 780px`): Persistent Left Navigation Rail + Asymmetric
+///   Hero Bento Spotlight + 2/3-Column Bento Grid.
+/// - Mobile (`< 780px`): Streamlined Header + Asymmetric Hero Bento + 2-Column
+///   Bento Grid + Floating Frosted Glass Dock.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -25,9 +30,10 @@ class DashboardScreen extends ConsumerWidget {
     final subjectsAsync = ref.watch(subjectsProvider);
     final selectedId = ref.watch(selectedSubjectIdProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurface;
+    final reduced = AppMotion.reduceMotion(context);
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final surfaceElev =
+        isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurface;
     final iconColor =
         isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
 
@@ -46,508 +52,488 @@ class DashboardScreen extends ConsumerWidget {
         subjectsList.fold<int>(0, (sum, s) => sum + s.slideCount);
     final totalMastered =
         subjectsList.fold<int>(0, (sum, s) => sum + s.masteredCount);
-    final overallPercent =
-        totalSlides == 0 ? 0 : ((totalMastered / totalSlides) * 100).round();
+    final overallProgress =
+        totalSlides == 0 ? 0.0 : totalMastered / totalSlides;
+    final overallPercent = (overallProgress * 100).round();
+
+    Future<void> launchCamera() async {
+      final subjects = ref.read(subjectsProvider).valueOrNull ?? [];
+      if (subjects.isEmpty) {
+        final created = await SubjectPickerSheet.show(context);
+        if (created != null && context.mounted) context.push('/camera');
+        return;
+      }
+      if (context.mounted) context.push('/camera');
+    }
 
     return Scaffold(
       body: SafeArea(
-        child: Stack(
-          children: [
-            // Soft, Eye-Relaxing Dual-Orb Ambient Mesh
-            Positioned(
-              top: -120,
-              right: -90,
-              child: IgnorePointer(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 450),
-                  width: 300,
-                  height: 300,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        activeAccent.withValues(alpha: isDark ? 0.13 : 0.08),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 70,
-              left: -110,
-              child: IgnorePointer(
-                child: Container(
-                  width: 260,
-                  height: 260,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        AppColors.cyan.withValues(alpha: isDark ? 0.08 : 0.05),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+        child: LayoutBuilder(
+          builder: (context, outerConstraints) {
+            final isDesktopShell = outerConstraints.maxWidth >= 780;
 
-            // Centered Responsive Container (Edge-to-edge on phone, max 980px on Web/Tablet)
-            Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = constraints.maxWidth >= 680 ? 3 : 2;
-                    return CustomScrollView(
-                      physics: const BouncingScrollPhysics(
-                        parent: AlwaysScrollableScrollPhysics(),
-                      ),
-                      slivers: [
-                        // Brand Header
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [AppColors.indigo, AppColors.cyan],
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppColors.indigo
-                                            .withValues(alpha: 0.25),
-                                        blurRadius: 12,
-                                        offset: const Offset(0, 4),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    Icons.auto_stories_rounded,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Class Snap',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displayMedium
-                                            ?.copyWith(color: iconColor),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Row(
-                                        children: [
-                                          Container(
-                                            width: 6,
-                                            height: 6,
-                                            decoration: const BoxDecoration(
-                                              color: AppColors.mint,
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Flexible(
-                                            child: Text(
-                                              'Offline vault · On-device RAG',
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodyMedium,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                )
-                                    .animate()
-                                    .fadeIn(duration: 300.ms)
-                                    .slideX(begin: -0.02, end: 0),
-                                _HeaderIconButton(
-                                  icon: isDark
-                                      ? Icons.light_mode_rounded
-                                      : Icons.dark_mode_rounded,
-                                  tooltip: isDark
-                                      ? 'Switch to Light Mode'
-                                      : 'Switch to Dark Mode',
-                                  animatedKey: ValueKey(isDark),
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    ref.read(themeModeProvider.notifier).state =
-                                        isDark ? ThemeMode.light : ThemeMode.dark;
-                                  },
-                                ),
-                                const SizedBox(width: 8),
-                                _HeaderIconButton(
-                                  icon: Icons.auto_awesome_rounded,
-                                  accent: AppColors.cyan,
-                                  tooltip: 'Campus Notes Assistant (RAG)',
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    if (activeSubject?.id != null) {
-                                      context.push(
-                                        '/assistant/${activeSubject!.id}',
-                                      );
-                                    }
-                                  },
-                                ),
-                                const SizedBox(width: 8),
-                                _HeaderIconButton(
-                                  icon: Icons.key_rounded,
-                                  tooltip: 'AI & Privacy (₹0 BYOK)',
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    ByokSettingsSheet.show(context);
-                                  },
-                                ),
-                              ],
+            final mainWorkspace = Stack(
+              children: [
+                // Eye-relaxing Dual-Orb Ambient Mesh
+                Positioned(
+                  top: -120,
+                  right: -80,
+                  child: IgnorePointer(
+                    child: AnimatedContainer(
+                      duration: reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 450),
+                      width: 320,
+                      height: 320,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            activeAccent.withValues(
+                              alpha: isDark ? 0.13 : 0.07,
                             ),
-                          ),
+                            Colors.transparent,
+                          ],
                         ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  bottom: 60,
+                  left: -100,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 260,
+                      height: 260,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            AppColors.cyan.withValues(
+                              alpha: isDark ? 0.08 : 0.05,
+                            ),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
 
-                        // Hero Vault Overview & Quick-Capture Strip
-                        if (activeSubject != null)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-                              child: BentoGlowCard(
-                                accent: activeAccent,
-                                borderRadius: AppTheme.cardRadius,
-                                glowIntensity: isDark ? 0.13 : 0.08,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 14,
-                                ),
-                                child: Wrap(
-                                  spacing: 12,
-                                  runSpacing: 10,
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Container(
-                                          width: 10,
-                                          height: 10,
-                                          decoration: const BoxDecoration(
-                                            color: AppColors.mint,
-                                            shape: BoxShape.circle,
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1080),
+                    child: LayoutBuilder(
+                      builder: (context, workspaceConstraints) {
+                        final columns =
+                            workspaceConstraints.maxWidth >= 660 ? 3 : 2;
+                        final wideHero = workspaceConstraints.maxWidth >= 560;
+
+                        return CustomScrollView(
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          slivers: [
+                            // Top Bar (Compact on Desktop since Rail shows Brand, Full on Mobile)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 18, 20, 14),
+                                child: isDesktopShell
+                                    ? _DesktopWorkspaceHeader(
+                                        subjectCount: subjectsList.length,
+                                        onNewSubject: () =>
+                                            SubjectPickerSheet.show(
+                                          context,
+                                          activeSubjectId: selectedId,
+                                        ),
+                                      )
+                                    : _MobileHeader(
+                                        isDark: isDark,
+                                        iconColor: iconColor,
+                                        activeSubject: activeSubject,
+                                        onToggleTheme: () {
+                                          HapticFeedback.selectionClick();
+                                          ref
+                                              .read(themeModeProvider.notifier)
+                                              .state = isDark
+                                                  ? ThemeMode.light
+                                                  : ThemeMode.dark;
+                                        },
+                                        onOpenAssistant: () {
+                                          HapticFeedback.selectionClick();
+                                          if (activeSubject?.id != null) {
+                                            context.push(
+                                              '/assistant/${activeSubject!.id}',
+                                            );
+                                          }
+                                        },
+                                        onOpenByok: () {
+                                          HapticFeedback.selectionClick();
+                                          ByokSettingsSheet.show(context);
+                                        },
+                                      ),
+                              ),
+                            ),
+
+                            // Asymmetric Hero Bento Spotlight + Vault Stats
+                            if (activeSubject != null)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 0, 20, 22),
+                                  child: wideHero
+                                      ? IntrinsicHeight(
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Expanded(
+                                                flex: 7,
+                                                child: _ActiveSpotlightCard(
+                                                  subject: activeSubject,
+                                                  accent: activeAccent,
+                                                  onOpenFolder: () =>
+                                                      context.push(
+                                                    '/folder/${activeSubject.id}',
+                                                  ),
+                                                  onAskNotes: () => context.push(
+                                                    '/assistant/${activeSubject.id}',
+                                                  ),
+                                                  onSnapPhoto: launchCamera,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 14),
+                                              Expanded(
+                                                flex: 4,
+                                                child: _VaultSummaryBentoCard(
+                                                  subjectCount:
+                                                      subjectsList.length,
+                                                  totalSlides: totalSlides,
+                                                  overallProgress:
+                                                      overallProgress,
+                                                  overallPercent:
+                                                      overallPercent,
+                                                  accent: AppColors.cyan,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         )
-                                            .animate(
-                                              onPlay: (c) =>
-                                                  c.repeat(reverse: true),
-                                            )
-                                            .scale(
-                                              begin: const Offset(0.82, 0.82),
-                                              end: const Offset(1.25, 1.25),
-                                              duration: 950.ms,
-                                            ),
-                                        const SizedBox(width: 10),
-                                        Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                      : Column(
                                           children: [
-                                            Text(
-                                              'Active · ${activeSubject.name}',
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .labelLarge
-                                                  ?.copyWith(color: iconColor),
-                                            ),
-                                            Text(
-                                              '${subjectsList.length} subjects · $totalSlides slides · $overallPercent% mastered',
-                                              style: AppTypography.tabular(
-                                                Theme.of(context)
-                                                    .textTheme
-                                                    .bodySmall,
+                                            _ActiveSpotlightCard(
+                                              subject: activeSubject,
+                                              accent: activeAccent,
+                                              onOpenFolder: () => context.push(
+                                                '/folder/${activeSubject.id}',
                                               ),
+                                              onAskNotes: () => context.push(
+                                                '/assistant/${activeSubject.id}',
+                                              ),
+                                              onSnapPhoto: launchCamera,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _CompactVaultStrip(
+                                              subjectCount: subjectsList.length,
+                                              totalSlides: totalSlides,
+                                              overallPercent: overallPercent,
                                             ),
                                           ],
                                         ),
-                                      ],
-                                    ),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (activeSubject.id != null)
-                                          SpringTactile(
-                                            onTap: () => context.push(
-                                              '/assistant/${activeSubject.id}',
-                                            ),
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 12,
-                                                vertical: 7,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: AppColors.cyan
-                                                    .withValues(alpha: 0.14),
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                  AppTheme.pillRadius,
-                                                ),
-                                                border: Border.all(
-                                                  color: AppColors.cyan
-                                                      .withValues(alpha: 0.35),
-                                                ),
-                                              ),
-                                              child: const Text(
-                                                'Ask Notes',
-                                                style: TextStyle(
-                                                  color: AppColors.cyan,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        const SizedBox(width: 8),
-                                        SpringTactile(
-                                          onTap: () => context.push('/camera'),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 7,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: activeAccent
-                                                  .withValues(alpha: 0.16),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                AppTheme.pillRadius,
-                                              ),
-                                              border: Border.all(
-                                                color: activeAccent
-                                                    .withValues(alpha: 0.38),
-                                              ),
-                                            ),
-                                            child: Text(
-                                              'Snap Photo',
-                                              style: TextStyle(
-                                                color: activeAccent,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ),
+                                ),
+                              ),
+
+                            // Section Title Row
+                            if (subjectsList.isNotEmpty)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          'Your Subjects',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium,
                                         ),
-                                      ],
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          'Tap to open · Hold to edit',
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.end,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+
+                            // Subject Bento Grid with Skeleton / Empty / Error states
+                            subjectsAsync.when(
+                              loading: () => SliverPadding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 0, 20, 40),
+                                sliver: SliverToBoxAdapter(
+                                  child: BentoSkeletonGrid(
+                                    count: columns * 2,
+                                    columns: columns,
+                                  ),
+                                ),
+                              ),
+                              error: (e, _) => SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: StateFeedbackCard(
+                                  icon: Icons.error_outline_rounded,
+                                  accent: AppColors.coral,
+                                  title: 'Could not load vault',
+                                  subtitle: '$e',
+                                  actionLabel: 'Retry',
+                                  onAction: () => ref
+                                      .read(subjectsProvider.notifier)
+                                      .refresh(),
+                                ),
+                              ),
+                              data: (subjects) {
+                                if (subjects.isEmpty) {
+                                  return SliverFillRemaining(
+                                    hasScrollBody: false,
+                                    child: StateFeedbackCard(
+                                      icon: Icons.camera_enhance_rounded,
+                                      accent: AppColors.indigo,
+                                      title: 'Your lecture vault is empty',
+                                      subtitle:
+                                          'Create a subject folder and snap slides straight into private offline storage—zero gallery clutter.',
+                                      actionLabel: '+ Create First Subject',
+                                      onAction: () =>
+                                          SubjectPickerSheet.show(context),
+                                    ),
+                                  );
+                                }
+
+                                return SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    20,
+                                    0,
+                                    20,
+                                    isDesktopShell ? 36 : 112,
+                                  ),
+                                  sliver: SliverMasonryGrid.count(
+                                    crossAxisCount: columns,
+                                    mainAxisSpacing: 14,
+                                    crossAxisSpacing: 14,
+                                    childCount: subjects.length,
+                                    itemBuilder: (context, index) {
+                                      final subject = subjects[index];
+                                      return BentoSubjectCard(
+                                        subject: subject,
+                                        index: index,
+                                        isSelected: subject.id == selectedId,
+                                        onTap: () {
+                                          ref
+                                              .read(
+                                                selectedSubjectIdProvider
+                                                    .notifier,
+                                              )
+                                              .state = subject.id;
+                                          context.push(
+                                            '/folder/${subject.id}',
+                                          );
+                                        },
+                                        onLongPress: () => _showSubjectActions(
+                                          context,
+                                          ref,
+                                          subject,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+
+                // Mobile Floating Frosted Glass Pill Dock
+                if (!isDesktopShell)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 18,
+                    child: Center(
+                      child: FrostedGlassPill(
+                        padding: const EdgeInsets.all(6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SpringTactile(
+                              onTap: launchCamera,
+                              focusBorderRadius: AppTheme.pillRadius,
+                              semanticLabel: 'Snap lecture slide photo',
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      AppColors.indigo,
+                                      Color(0xFF4F46E5),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    AppTheme.pillRadius,
+                                  ),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.18),
+                                    width: 1,
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.camera_alt_rounded,
+                                      color: Colors.white,
+                                      size: 19,
+                                    ),
+                                    SizedBox(width: 9),
+                                    Text(
+                                      'Snap Slide',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14.5,
+                                      ),
                                     ),
                                   ],
                                 ),
-                              )
-                                  .animate()
-                                  .fadeIn(delay: 50.ms, duration: 300.ms)
-                                  .slideY(begin: 0.04, end: 0),
-                            ),
-                          ),
-
-                        // Responsive Multi-Column Bento Grid
-                        subjectsAsync.when(
-                          loading: () => const SliverFillRemaining(
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
-                          error: (e, _) => SliverFillRemaining(
-                            child: Center(child: Text('Database error: $e')),
-                          ),
-                          data: (subjects) {
-                            if (subjects.isEmpty) {
-                              return SliverFillRemaining(
-                                hasScrollBody: false,
-                                child: _EmptyDashboardState(
-                                  onCreateFirst: () =>
-                                      SubjectPickerSheet.show(context),
-                                ),
-                              );
-                            }
-
-                            return SliverPadding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 0, 20, 120),
-                              sliver: SliverMasonryGrid.count(
-                                crossAxisCount: columns,
-                                mainAxisSpacing: 14,
-                                crossAxisSpacing: 14,
-                                childCount: subjects.length,
-                                itemBuilder: (context, index) {
-                                  final subject = subjects[index];
-                                  return BentoSubjectCard(
-                                    subject: subject,
-                                    index: index,
-                                    onTap: () {
-                                      ref
-                                          .read(
-                                            selectedSubjectIdProvider.notifier,
-                                          )
-                                          .state = subject.id;
-                                      context.push('/folder/${subject.id}');
-                                    },
-                                    onLongPress: () => _showSubjectActions(
-                                      context,
-                                      ref,
-                                      subject,
-                                    ),
-                                  );
-                                },
                               ),
-                            );
-                          },
+                            ),
+                            const SizedBox(width: 8),
+                            if (activeSubject != null &&
+                                activeSubject.id != null) ...[
+                              SpringTactile(
+                                onTap: () => context.push(
+                                  '/assistant/${activeSubject.id}',
+                                ),
+                                focusBorderRadius: 999,
+                                semanticLabel:
+                                    'Ask ${activeSubject.name} Notes',
+                                child: Tooltip(
+                                  message: 'Ask ${activeSubject.name} Notes',
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.cyan
+                                          .withValues(alpha: 0.16),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: AppColors.cyan
+                                            .withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.auto_awesome_rounded,
+                                      color: AppColors.cyan,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            SpringTactile(
+                              onTap: () => SubjectPickerSheet.show(
+                                context,
+                                activeSubjectId: selectedId,
+                              ),
+                              focusBorderRadius: 999,
+                              semanticLabel: 'New or Switch Subject',
+                              child: Tooltip(
+                                message: 'New or Switch Subject',
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: surfaceElev,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: border),
+                                  ),
+                                  child: Icon(
+                                    Icons.add_rounded,
+                                    color: iconColor,
+                                    size: 22,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    );
+                      ),
+                    ),
+                  ),
+              ],
+            );
+
+            if (!isDesktopShell) return mainWorkspace;
+
+            return Row(
+              children: [
+                _DesktopNavigationRail(
+                  subjects: subjectsList,
+                  activeSubject: activeSubject,
+                  isDark: isDark,
+                  onSnapSlide: launchCamera,
+                  onSelectSubject: (subject) {
+                    ref.read(selectedSubjectIdProvider.notifier).state =
+                        subject.id;
+                  },
+                  onOpenFolder: (subject) {
+                    ref.read(selectedSubjectIdProvider.notifier).state =
+                        subject.id;
+                    context.push('/folder/${subject.id}');
+                  },
+                  onOpenAssistant: () {
+                    if (activeSubject?.id != null) {
+                      context.push('/assistant/${activeSubject!.id}');
+                    }
+                  },
+                  onNewSubject: () => SubjectPickerSheet.show(
+                    context,
+                    activeSubjectId: selectedId,
+                  ),
+                  onOpenByok: () => ByokSettingsSheet.show(context),
+                  onToggleTheme: () {
+                    HapticFeedback.selectionClick();
+                    ref.read(themeModeProvider.notifier).state =
+                        isDark ? ThemeMode.light : ThemeMode.dark;
                   },
                 ),
-              ),
-            ),
-
-            // Arc-Style Frosted Glass Floating Pill Dock
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 18,
-              child: Center(
-                child: FrostedGlassPill(
-                  padding: const EdgeInsets.all(6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SpringTactile(
-                        onTap: () async {
-                          final subjects =
-                              ref.read(subjectsProvider).valueOrNull ?? [];
-                          if (subjects.isEmpty) {
-                            final created =
-                                await SubjectPickerSheet.show(context);
-                            if (created != null && context.mounted) {
-                              context.push('/camera');
-                            }
-                            return;
-                          }
-                          if (context.mounted) context.push('/camera');
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                AppColors.indigo,
-                                Color(0xFF4F46E5),
-                              ],
-                            ),
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.pillRadius),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.18),
-                              width: 1,
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.camera_alt_rounded,
-                                color: Colors.white,
-                                size: 19,
-                              ),
-                              SizedBox(width: 9),
-                              Text(
-                                'Snap Slide',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (activeSubject != null && activeSubject.id != null) ...[
-                        SpringTactile(
-                          onTap: () =>
-                              context.push('/assistant/${activeSubject.id}'),
-                          child: Tooltip(
-                            message: 'Ask ${activeSubject.name} Notes',
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: AppColors.cyan.withValues(alpha: 0.16),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: AppColors.cyan.withValues(alpha: 0.35),
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.auto_awesome_rounded,
-                                color: AppColors.cyan,
-                                size: 20,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      SpringTactile(
-                        onTap: () => SubjectPickerSheet.show(
-                          context,
-                          activeSubjectId: selectedId,
-                        ),
-                        child: Tooltip(
-                          message: 'New or Switch Subject',
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: surface,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: border),
-                            ),
-                            child: Icon(
-                              Icons.add_rounded,
-                              color: iconColor,
-                              size: 22,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ).animate().fadeIn(duration: 380.ms).slideY(
-                      begin: 0.25,
-                      end: 0,
-                      duration: 380.ms,
-                      curve: Curves.easeOutCubic,
-                    ),
-              ),
-            ),
-          ],
+                Expanded(child: mainWorkspace),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -657,7 +643,913 @@ class DashboardScreen extends ConsumerWidget {
   }
 }
 
-class _HeaderIconButton extends StatelessWidget {
+class _DesktopNavigationRail extends StatelessWidget {
+  const _DesktopNavigationRail({
+    required this.subjects,
+    required this.activeSubject,
+    required this.isDark,
+    required this.onSnapSlide,
+    required this.onSelectSubject,
+    required this.onOpenFolder,
+    required this.onOpenAssistant,
+    required this.onNewSubject,
+    required this.onOpenByok,
+    required this.onToggleTheme,
+  });
+
+  final List<Subject> subjects;
+  final Subject? activeSubject;
+  final bool isDark;
+  final VoidCallback onSnapSlide;
+  final ValueChanged<Subject> onSelectSubject;
+  final ValueChanged<Subject> onOpenFolder;
+  final VoidCallback onOpenAssistant;
+  final VoidCallback onNewSubject;
+  final VoidCallback onOpenByok;
+  final VoidCallback onToggleTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final primary =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+
+    return Container(
+      width: 268,
+      decoration: BoxDecoration(
+        color: surface,
+        border: Border(right: BorderSide(color: border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Brand Block
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [AppColors.indigo, AppColors.cyan],
+                    ),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.auto_stories_rounded,
+                    color: Colors.white,
+                    size: 19,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Class Snap',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(color: primary),
+                      ),
+                      Text(
+                        'Offline · ₹0 Local RAG',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Primary Capture CTA
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: SpringTactile(
+              onTap: onSnapSlide,
+              hoverLift: -1.5,
+              focusBorderRadius: AppTheme.pillRadius,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [AppColors.indigo, Color(0xFF4F46E5)],
+                  ),
+                  borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.indigo.withValues(alpha: 0.25),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.camera_alt_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Snap Slide',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // Quick Workspace Actions
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              children: [
+                _RailActionTile(
+                  icon: Icons.auto_awesome_rounded,
+                  label: 'Ask Active Notes',
+                  accent: AppColors.cyan,
+                  onTap: onOpenAssistant,
+                ),
+                const SizedBox(height: 4),
+                _RailActionTile(
+                  icon: Icons.key_rounded,
+                  label: 'AI & Privacy (BYOK)',
+                  accent: AppColors.indigo,
+                  onTap: onOpenByok,
+                ),
+              ],
+            ),
+          ),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 14, 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'SUBJECT FOLDERS',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        letterSpacing: 0.9,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                SpringTactile(
+                  onTap: onNewSubject,
+                  focusBorderRadius: 8,
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 18,
+                      color: AppColors.indigo,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Scrollable Subject Navigator
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              itemCount: subjects.length,
+              itemBuilder: (context, idx) {
+                final s = subjects[idx];
+                final active = s.id == activeSubject?.id;
+                final accent = AppColors.fromHex(s.colorHex);
+                return _RailSubjectRow(
+                  subject: s,
+                  accent: accent,
+                  active: active,
+                  onTap: () => onSelectSubject(s),
+                  onOpen: () => onOpenFolder(s),
+                );
+              },
+            ),
+          ),
+
+          // Bottom Theme Switcher Footer
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: border)),
+            ),
+            child: SpringTactile(
+              onTap: onToggleTheme,
+              focusBorderRadius: AppTheme.innerTileRadius,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.darkSurfaceElevated
+                      : AppColors.lightCanvas,
+                  borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+                  border: Border.all(color: border),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      isDark
+                          ? Icons.light_mode_rounded
+                          : Icons.dark_mode_rounded,
+                      size: 18,
+                      color: AppColors.amber,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isDark ? 'Switch to Light' : 'Switch to Dark',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailActionTile extends StatefulWidget {
+  const _RailActionTile({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  State<_RailActionTile> createState() => _RailActionTileState();
+}
+
+class _RailActionTileState extends State<_RailActionTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hoverFill =
+        isDark ? AppColors.darkSurfaceElevated : AppColors.lightCanvas;
+
+    return SpringTactile(
+      onTap: widget.onTap,
+      focusBorderRadius: AppTheme.innerTileRadius,
+      onHoverChanged: (h) => setState(() => _hovered = h),
+      child: AnimatedContainer(
+        duration: AppMotion.hoverTransition,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: _hovered ? hoverFill : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+        ),
+        child: Row(
+          children: [
+            Icon(widget.icon, size: 18, color: widget.accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                widget.label,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RailSubjectRow extends StatefulWidget {
+  const _RailSubjectRow({
+    required this.subject,
+    required this.accent,
+    required this.active,
+    required this.onTap,
+    required this.onOpen,
+  });
+
+  final Subject subject;
+  final Color accent;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback onOpen;
+
+  @override
+  State<_RailSubjectRow> createState() => _RailSubjectRowState();
+}
+
+class _RailSubjectRowState extends State<_RailSubjectRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final hoverFill =
+        isDark ? AppColors.darkSurfaceElevated : AppColors.lightCanvas;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: SpringTactile(
+        onTap: widget.onTap,
+        focusBorderRadius: 12,
+        onHoverChanged: (h) => setState(() => _hovered = h),
+        child: AnimatedContainer(
+          duration: AppMotion.hoverTransition,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: widget.active
+                ? widget.accent.withValues(alpha: isDark ? 0.16 : 0.12)
+                : (_hovered ? hoverFill : Colors.transparent),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: widget.active
+                  ? widget.accent.withValues(alpha: 0.35)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: widget.accent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.subject.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontWeight:
+                            widget.active ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                ),
+              ),
+              if (_hovered || widget.active)
+                Tooltip(
+                  message: 'Open Folder',
+                  child: GestureDetector(
+                    onTap: widget.onOpen,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 13,
+                        color: widget.active ? widget.accent : muted,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  '${widget.subject.slideCount}',
+                  style: AppTypography.tabular(
+                    Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopWorkspaceHeader extends StatelessWidget {
+  const _DesktopWorkspaceHeader({
+    required this.subjectCount,
+    required this.onNewSubject,
+  });
+
+  final int subjectCount;
+  final VoidCallback onNewSubject;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Study Vault',
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '$subjectCount organized subject folders · Select a folder to view slides or ask questions',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+        SpringTactile(
+          onTap: onNewSubject,
+          focusBorderRadius: AppTheme.pillRadius,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.indigo.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+              border: Border.all(
+                color: AppColors.indigo.withValues(alpha: 0.35),
+              ),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.add_rounded, size: 17, color: AppColors.indigo),
+                SizedBox(width: 6),
+                Text(
+                  'New Subject',
+                  style: TextStyle(
+                    color: AppColors.indigo,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MobileHeader extends StatelessWidget {
+  const _MobileHeader({
+    required this.isDark,
+    required this.iconColor,
+    required this.activeSubject,
+    required this.onToggleTheme,
+    required this.onOpenAssistant,
+    required this.onOpenByok,
+  });
+
+  final bool isDark;
+  final Color iconColor;
+  final Subject? activeSubject;
+  final VoidCallback onToggleTheme;
+  final VoidCallback onOpenAssistant;
+  final VoidCallback onOpenByok;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppColors.indigo, AppColors.cyan],
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(
+            Icons.auto_stories_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Class Snap',
+                style: Theme.of(context)
+                    .textTheme
+                    .displayMedium
+                    ?.copyWith(color: iconColor, fontSize: 24),
+              ),
+              Text(
+                'Offline vault · On-device RAG',
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+        _HeaderIconButton(
+          icon: isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+          tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+          animatedKey: ValueKey(isDark),
+          onTap: onToggleTheme,
+        ),
+        const SizedBox(width: 8),
+        _HeaderIconButton(
+          icon: Icons.auto_awesome_rounded,
+          accent: AppColors.cyan,
+          tooltip: 'Campus Notes Assistant (RAG)',
+          onTap: onOpenAssistant,
+        ),
+        const SizedBox(width: 8),
+        _HeaderIconButton(
+          icon: Icons.key_rounded,
+          tooltip: 'AI & Privacy (₹0 BYOK)',
+          onTap: onOpenByok,
+        ),
+      ],
+    );
+  }
+}
+
+class _ActiveSpotlightCard extends StatelessWidget {
+  const _ActiveSpotlightCard({
+    required this.subject,
+    required this.accent,
+    required this.onOpenFolder,
+    required this.onAskNotes,
+    required this.onSnapPhoto,
+  });
+
+  final Subject subject;
+  final Color accent;
+  final VoidCallback onOpenFolder;
+  final VoidCallback onAskNotes;
+  final VoidCallback onSnapPhoto;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reduced = AppMotion.reduceMotion(context);
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+
+    return BentoGlowCard(
+      accent: accent,
+      glowIntensity: isDark ? 0.16 : 0.09,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.mint.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                    border: Border.all(
+                      color: AppColors.mint.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: AppColors.mint,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Flexible(
+                        child: Text(
+                          'ACTIVE STUDY FOCUS',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.mint,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${subject.revisionPercent}% mastered',
+                style: AppTypography.tabular(
+                  TextStyle(
+                    color: accent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            subject.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${subject.masteredCount} of ${subject.slideCount} slides mastered in your study sequence',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+            child: SizedBox(
+              height: 5,
+              child: Stack(
+                children: [
+                  Container(color: border.withValues(alpha: 0.7)),
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(
+                      begin: 0,
+                      end: subject.revisionProgress.clamp(0.0, 1.0),
+                    ),
+                    duration: reduced
+                        ? Duration.zero
+                        : const Duration(milliseconds: 650),
+                    curve: AppMotion.easeOutCubic,
+                    builder: (context, val, _) => FractionallySizedBox(
+                      widthFactor: val,
+                      child: Container(color: accent),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _SpotlightPillButton(
+                icon: Icons.folder_open_rounded,
+                label: 'Open Folder',
+                accent: accent,
+                filled: true,
+                onTap: onOpenFolder,
+              ),
+              _SpotlightPillButton(
+                icon: Icons.auto_awesome_rounded,
+                label: 'Ask Notes',
+                accent: AppColors.cyan,
+                onTap: onAskNotes,
+              ),
+              _SpotlightPillButton(
+                icon: Icons.camera_alt_rounded,
+                label: 'Snap Photo',
+                accent: accent,
+                onTap: onSnapPhoto,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpotlightPillButton extends StatelessWidget {
+  const _SpotlightPillButton({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+    this.filled = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return SpringTactile(
+      onTap: onTap,
+      hoverLift: -1.0,
+      focusBorderRadius: AppTheme.pillRadius,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          color: filled ? accent : accent.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+          border: Border.all(
+            color: filled ? accent : accent.withValues(alpha: 0.36),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: filled ? Colors.white : accent,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: filled ? Colors.white : accent,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VaultSummaryBentoCard extends StatelessWidget {
+  const _VaultSummaryBentoCard({
+    required this.subjectCount,
+    required this.totalSlides,
+    required this.overallProgress,
+    required this.overallPercent,
+    required this.accent,
+  });
+
+  final int subjectCount;
+  final int totalSlides;
+  final double overallProgress;
+  final int overallPercent;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final primary =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+
+    return BentoGlowCard(
+      accent: accent,
+      glowIntensity: isDark ? 0.11 : 0.06,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Vault Mastery',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const Spacer(),
+              const Icon(Icons.lock_outline_rounded, size: 15, color: AppColors.mint),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              RevisionProgressRing(
+                progress: overallProgress,
+                percent: overallPercent,
+                accent: accent,
+                trackColor: border,
+                textColor: primary,
+                size: 56,
+                strokeWidth: 4.5,
+                fontSize: 13,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$totalSlides Slides',
+                      style: AppTypography.tabular(
+                        Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    Text(
+                      'Across $subjectCount subjects',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '100% private on-device SQLite + FTS5',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompactVaultStrip extends StatelessWidget {
+  const _CompactVaultStrip({
+    required this.subjectCount,
+    required this.totalSlides,
+    required this.overallPercent,
+  });
+
+  final int subjectCount;
+  final int totalSlides;
+  final int overallPercent;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Text(
+              '$subjectCount subjects · $totalSlides slides',
+              overflow: TextOverflow.ellipsis,
+              style:
+                  AppTypography.tabular(Theme.of(context).textTheme.bodySmall),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '$overallPercent% mastered',
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: AppTypography.tabular(
+                const TextStyle(
+                  color: AppColors.cyan,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderIconButton extends StatefulWidget {
   const _HeaderIconButton({
     required this.icon,
     required this.tooltip,
@@ -673,35 +1565,54 @@ class _HeaderIconButton extends StatelessWidget {
   final Key? animatedKey;
 
   @override
+  State<_HeaderIconButton> createState() => _HeaderIconButtonState();
+}
+
+class _HeaderIconButtonState extends State<_HeaderIconButton> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tint = accent;
+    final tint = widget.accent;
     final iconWidget = Icon(
-      icon,
-      key: animatedKey,
+      widget.icon,
+      key: widget.animatedKey,
       size: 20,
       color: tint,
     );
 
     return SpringTactile(
-      onTap: onTap,
+      onTap: widget.onTap,
+      semanticLabel: widget.tooltip,
+      focusBorderRadius: AppTheme.innerTileRadius,
+      onHoverChanged: (h) => setState(() => _hovered = h),
       child: Tooltip(
-        message: tooltip,
-        child: Container(
-          width: 42,
-          height: 42,
+        message: widget.tooltip,
+        child: AnimatedContainer(
+          duration: AppMotion.hoverTransition,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: tint != null
-                ? tint.withValues(alpha: isDark ? 0.14 : 0.10)
-                : (isDark ? AppColors.darkSurface : AppColors.lightSurface),
+                ? tint.withValues(alpha: _hovered ? 0.22 : 0.14)
+                : (isDark
+                    ? (_hovered
+                        ? AppColors.darkSurfaceElevated
+                        : AppColors.darkSurface)
+                    : (_hovered
+                        ? AppColors.lightCanvas
+                        : AppColors.lightSurface)),
             borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
             border: Border.all(
               color: tint != null
-                  ? tint.withValues(alpha: 0.36)
-                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                  ? tint.withValues(alpha: _hovered ? 0.6 : 0.36)
+                  : (isDark
+                      ? (_hovered ? AppColors.indigo.withValues(alpha: 0.45) : AppColors.darkBorder)
+                      : (_hovered ? AppColors.indigo.withValues(alpha: 0.45) : AppColors.lightBorder)),
             ),
           ),
-          child: animatedKey == null
+          child: widget.animatedKey == null
               ? iconWidget
               : AnimatedSwitcher(
                   duration: const Duration(milliseconds: 240),
@@ -714,69 +1625,5 @@ class _HeaderIconButton extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _EmptyDashboardState extends StatelessWidget {
-  const _EmptyDashboardState({required this.onCreateFirst});
-
-  final VoidCallback onCreateFirst;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: AppColors.indigo.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: AppColors.indigo.withValues(alpha: 0.35),
-              ),
-            ),
-            child: const Icon(
-              Icons.camera_enhance_rounded,
-              color: AppColors.indigo,
-              size: 32,
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Your lecture vault is empty',
-            style: Theme.of(context).textTheme.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Create a subject folder and snap slides straight into private offline storage—zero gallery clutter.',
-            style: Theme.of(context).textTheme.bodyMedium,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 22),
-          SpringTactile(
-            onTap: onCreateFirst,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.indigo,
-                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-              ),
-              child: const Text(
-                '+ Create First Subject',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ).animate().fadeIn(duration: 360.ms);
   }
 }

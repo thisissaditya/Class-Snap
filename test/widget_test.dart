@@ -1,10 +1,13 @@
 import 'package:class_snap/app.dart';
 import 'package:class_snap/core/database/models/note_item.dart';
+import 'package:class_snap/core/database/models/slide_item.dart';
 import 'package:class_snap/core/database/models/subject.dart';
 import 'package:class_snap/features/assistant/notes_assistant_screen.dart';
 import 'package:class_snap/features/assistant/providers/assistant_provider.dart';
 import 'package:class_snap/features/assistant/services/byok_ai_service.dart';
 import 'package:class_snap/features/dashboard/providers/subjects_provider.dart';
+import 'package:class_snap/features/folder_detail/folder_detail_screen.dart';
+import 'package:class_snap/features/folder_detail/providers/slides_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,8 +80,28 @@ class _FakeChatNotifier extends ChatHistoryNotifier {
       ];
 }
 
+class _FakeSlidesNotifier extends SlidesBySubjectNotifier {
+  @override
+  Future<List<SlideItem>> build(int arg) async => const [
+        SlideItem(
+          id: 1,
+          subjectId: 1,
+          topicLabel: 'Deadlock Prevention',
+          imageRelPath: 'demo://slide_1',
+          sortOrder: 0,
+          revisionStatus: RevisionStatus.mastered,
+          capturedAt: 1,
+        ),
+      ];
+}
+
 void main() {
-  testWidgets('ClassSnapApp renders dashboard title', (WidgetTester tester) async {
+  testWidgets('ClassSnapApp renders mobile dashboard & active spotlight',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -91,7 +114,52 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Class Snap'), findsOneWidget);
+    expect(find.text('Operating Systems'), findsWidgets);
+    expect(find.text('ACTIVE STUDY FOCUS'), findsOneWidget);
+  });
+
+  testWidgets('ClassSnapApp renders desktop navigation rail on wide screens',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subjectsProvider.overrideWith(_FakeSubjectsNotifier.new),
+        ],
+        child: const ClassSnapApp(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Study Vault'), findsOneWidget);
+    expect(find.text('SUBJECT FOLDERS'), findsOneWidget);
+    expect(find.text('Vault Mastery'), findsOneWidget);
+  });
+
+  testWidgets('FolderDetailScreen renders slides & toggles grid view',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subjectsProvider.overrideWith(_FakeSubjectsNotifier.new),
+          slidesBySubjectProvider.overrideWith(_FakeSlidesNotifier.new),
+        ],
+        child: const MaterialApp(
+          home: FolderDetailScreen(subjectId: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Operating Systems'), findsOneWidget);
+    expect(find.text('Deadlock Prevention'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.grid_view_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('01'), findsOneWidget);
   });
 
   testWidgets('NotesAssistantScreen displays citations, inspector & no-answer badge',

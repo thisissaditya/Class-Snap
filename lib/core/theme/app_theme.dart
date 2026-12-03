@@ -56,6 +56,29 @@ abstract final class AppTheme {
           side: BorderSide(color: AppColors.darkBorder, width: 1),
         ),
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.darkSurfaceElevated,
+        contentTextStyle: AppTypography.textTheme(Brightness.dark).bodyMedium?.copyWith(
+              color: AppColors.darkTextPrimary,
+            ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(innerTileRadius),
+          side: const BorderSide(color: AppColors.darkBorder),
+        ),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: AppColors.darkSurfaceElevated,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.darkBorder),
+        ),
+        textStyle: const TextStyle(
+          color: AppColors.darkTextPrimary,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.darkSurfaceElevated,
@@ -119,6 +142,27 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(sheetRadius)),
           side: BorderSide(color: AppColors.lightBorder, width: 1),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.lightTextPrimary,
+        contentTextStyle: AppTypography.textTheme(Brightness.light).bodyMedium?.copyWith(
+              color: Colors.white,
+            ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(innerTileRadius),
+        ),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: AppColors.lightTextPrimary,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        textStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

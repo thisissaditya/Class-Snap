@@ -25,7 +25,7 @@ Most student AI apps rely on a shared cloud database and embedded API keys, whic
 | **Media Vault** | App-private `app_vault/` (`LocalFileService`) | Slides and `.m4a` voice memos stay isolated from the system gallery with portable relative paths. |
 | **On-Device RAG** | Pure-Dart BM25 + overlapping chunker (`RagEngine`) | Searches text notes, PDFs, and slide notes locally with plural normalization, phrase boosts, and a deterministic No-Answer Gate. |
 | **Optional AI (BYOK)** | `flutter_secure_storage` + Gemini / Groq / Ollama | Bring your own free API key (stored in Android Keystore) or point to local Ollama. Works 100% locally even without a key. |
-| **Design & Motion** | `BentoGlowCard`, `FrostedGlassPill`, `Hero`, `AnimatedTheme` | Craft/Arc-inspired Deep Midnight radial glows & frosted glass dock, NotebookLM-style citation cards, 340ms theme morphs, and crisp Light Mode support. |
+| **Design & Motion** | `BentoGlowCard`, `FrostedGlassPill`, `Hero`, `AnimatedTheme`, `TactileScale` | Desktop Navigation Rail (`>=780px`), Asymmetric Hero Bento spotlight + Mobile frosted dock, hover/focus accessibility, reduced-motion support, and smooth 340ms theme morphs. |
 | **State & Routing** | `flutter_riverpod` + `go_router` | Reactive per-subject providers with smooth `320ms easeOutCubic` scale-slide transitions. |
 
 ---
@@ -57,7 +57,7 @@ cd Class-Snap
 flutter pub get
 ```
 
-Run static analysis and unit/widget tests (`9/9` tests covering RAG, path-isolation, SSRF guards & Assistant UI):
+Run static analysis and unit/widget tests (`11/11` tests covering RAG, path-isolation, SSRF, mobile/desktop shells, Folder & Assistant UI):
 ```bash
 flutter analyze
 flutter test
@@ -93,11 +93,12 @@ lib/
 │   └── theme/
 │       ├── app_colors.dart               # Deep Midnight Dark & Daylight Light tokens
 │       ├── bento_surface.dart            # BentoGlowCard (radial glow + rim) & FrostedGlassPill
-│       ├── app_motion.dart               # Tactile spring scale + opacity press sheen
-│       ├── app_theme.dart
+│       ├── app_states.dart               # BentoSkeletonGrid, BentoListSkeleton & StateFeedbackCard
+│       ├── app_motion.dart               # Tactile spring, desktop hover lift, focus & reduced motion
+│       ├── app_theme.dart                # Unified Dark/Light SnackBars, Dialogs, Sheets & Tooltips
 │       └── app_typography.dart           # Plus Jakarta Sans, Inter & tabular figures
 └── features/
-    ├── dashboard/                        # Bento grid, Hero badges, ambient mesh & frosted glass dock
+    ├── dashboard/                        # Left Navigation Rail (>=780px), Hero Bento & frosted dock
     ├── camera/                           # Photo-only capture overlay + 5-min voice note recorder
     ├── folder_detail/                    # Drag-to-reorder study list, grid view, status filters
     ├── slide_viewer/                     # Pinch-zoom PhotoViewGallery, frosted HUD & VoiceNoteBar

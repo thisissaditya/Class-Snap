@@ -8,6 +8,7 @@ import '../../../core/database/models/note_item.dart';
 import '../../../core/database/models/subject.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_motion.dart';
+import '../../../core/theme/app_states.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/bento_surface.dart';
@@ -884,19 +885,23 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen> {
         ),
         Expanded(
           child: notesAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Error loading notes: $e')),
+            loading: () => const BentoListSkeleton(count: 3),
+            error: (e, _) => StateFeedbackCard(
+              icon: Icons.error_outline_rounded,
+              accent: AppColors.coral,
+              title: 'Could not load notes',
+              subtitle: '$e',
+            ),
             data: (notes) {
               if (notes.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Text(
-                      'No private text notes or PDFs yet.\nAdd a note or import a lecture PDF above.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
+                return StateFeedbackCard(
+                  icon: Icons.library_books_outlined,
+                  accent: accent,
+                  title: 'No notes or PDFs yet',
+                  subtitle:
+                      'Add a private text note or import a lecture PDF to unlock instant subject-scoped Q&A.',
+                  actionLabel: 'Add First Text Note',
+                  onAction: () => _showNoteEditorSheet(),
                 );
               }
 
@@ -1037,7 +1042,7 @@ class _SegmentedPillTabs extends StatelessWidget {
   }
 }
 
-class _TabPillItem extends StatelessWidget {
+class _TabPillItem extends StatefulWidget {
   const _TabPillItem({
     required this.icon,
     required this.label,
@@ -1057,32 +1062,50 @@ class _TabPillItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_TabPillItem> createState() => _TabPillItemState();
+}
+
+class _TabPillItemState extends State<_TabPillItem> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
+      child: SpringTactile(
+        onTap: widget.onTap,
+        focusBorderRadius: AppTheme.pillRadius,
+        onHoverChanged: (h) => setState(() => _hovered = h),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.hoverTransition,
+          curve: AppMotion.easeOutCubic,
           padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
-            color: selected ? accent.withValues(alpha: 0.18) : Colors.transparent,
+            color: widget.selected
+                ? widget.accent.withValues(alpha: 0.18)
+                : (_hovered
+                    ? widget.accent.withValues(alpha: 0.07)
+                    : Colors.transparent),
             borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-            border: selected
-                ? Border.all(color: accent.withValues(alpha: 0.4))
+            border: widget.selected
+                ? Border.all(color: widget.accent.withValues(alpha: 0.42))
                 : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 16, color: selected ? accent : muted),
+              Icon(
+                widget.icon,
+                size: 16,
+                color: widget.selected ? widget.accent : widget.muted,
+              ),
               const SizedBox(width: 6),
               Text(
-                label,
+                widget.label,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? primary : muted,
+                  fontWeight:
+                      widget.selected ? FontWeight.w700 : FontWeight.w500,
+                  color: widget.selected ? widget.primary : widget.muted,
                 ),
               ),
             ],

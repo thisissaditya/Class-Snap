@@ -746,14 +746,18 @@ class _GlassCircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return SpringTactile(
       onTap: onTap,
-      child: Container(
-        width: 42,
-        height: 42,
+      focusBorderRadius: 999,
+      child: AnimatedContainer(
+        duration: AppMotion.hoverTransition,
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
           color: active ? activeColor : AppColors.frostedGlassDark,
           shape: BoxShape.circle,
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.14),
+            color: active
+                ? activeColor.withValues(alpha: 0.8)
+                : Colors.white.withValues(alpha: 0.16),
           ),
         ),
         child: Icon(icon, color: Colors.white, size: 20),
