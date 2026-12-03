@@ -65,28 +65,30 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
           SpringTactile(
             onTap: () {
               HapticFeedback.selectionClick();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Exam Revision Mode unlocks in Phase 2'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
+              context.push('/assistant/${widget.subjectId}');
             },
             child: Container(
               margin: const EdgeInsets.symmetric(vertical: 10),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: AppColors.mint.withValues(alpha: 0.16),
+                color: AppColors.cyan.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-                border: Border.all(color: AppColors.mint.withValues(alpha: 0.4)),
+                border: Border.all(color: AppColors.cyan.withValues(alpha: 0.4)),
               ),
-              child: const Text(
-                'Study Mode',
-                style: TextStyle(
-                  color: AppColors.mint,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.auto_awesome_rounded, color: AppColors.cyan, size: 14),
+                  SizedBox(width: 5),
+                  Text(
+                    'Ask Notes',
+                    style: TextStyle(
+                      color: AppColors.cyan,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

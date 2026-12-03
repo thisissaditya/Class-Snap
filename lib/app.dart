@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/theme/app_motion.dart';
 import 'core/theme/app_theme.dart';
+import 'features/assistant/notes_assistant_screen.dart';
 import 'features/camera/camera_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/folder_detail/folder_detail_screen.dart';
@@ -46,6 +47,16 @@ final _router = GoRouter(
             subjectId: subjectId,
             initialIndex: initialIndex,
           ),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/assistant/:subjectId',
+      pageBuilder: (context, state) {
+        final subjectId = int.parse(state.pathParameters['subjectId']!);
+        return _fadeSlidePage(
+          key: state.pageKey,
+          child: NotesAssistantScreen(subjectId: subjectId),
         );
       },
     ),

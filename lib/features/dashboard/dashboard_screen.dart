@@ -9,6 +9,7 @@ import '../../core/database/models/subject.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
+import '../assistant/widgets/byok_settings_sheet.dart';
 import 'providers/subjects_provider.dart';
 import 'widgets/bento_subject_card.dart';
 import 'widgets/subject_picker_sheet.dart';
@@ -89,34 +90,28 @@ class DashboardScreen extends ConsumerWidget {
                         ),
                         const SizedBox(width: 8),
                         _HeaderIconButton(
-                          icon: Icons.search_rounded,
-                          tooltip: 'Offline OCR Search (Phase 2)',
+                          icon: Icons.auto_awesome_rounded,
+                          tooltip: 'Campus Notes Assistant (RAG)',
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Offline OCR Search unlocks in Phase 2',
-                                ),
-                                behavior: SnackBarBehavior.floating,
-                              ),
+                            final subjects = subjectsAsync.valueOrNull ?? [];
+                            if (subjects.isEmpty) return;
+                            final active = subjects.firstWhere(
+                              (s) => s.id == selectedId,
+                              orElse: () => subjects.first,
                             );
+                            if (active.id != null) {
+                              context.push('/assistant/${active.id}');
+                            }
                           },
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         _HeaderIconButton(
-                          icon: Icons.calendar_today_rounded,
-                          tooltip: 'Weekly Timetable (Phase 2)',
+                          icon: Icons.key_rounded,
+                          tooltip: 'AI & Privacy (₹0 BYOK)',
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Timetable Auto-Matcher unlocks in Phase 2',
-                                ),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
+                            ByokSettingsSheet.show(context);
                           },
                         ),
                       ],
