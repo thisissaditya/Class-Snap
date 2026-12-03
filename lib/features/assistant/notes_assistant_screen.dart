@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/database/models/note_item.dart';
@@ -9,18 +10,20 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/bento_surface.dart';
 import '../dashboard/providers/subjects_provider.dart';
+import '../dashboard/widgets/bento_subject_card.dart';
 import 'providers/assistant_provider.dart';
 import 'services/byok_ai_service.dart';
 import 'widgets/byok_settings_sheet.dart';
 
-/// Phase 2: On-Device Campus Notes Assistant (RAG over chunked notes, slides & PDFs).
+/// Phase 2: NotebookLM-inspired On-Device Campus Notes Assistant.
 ///
 /// Features:
-/// - Private per-subject Text-Note Library + PDF text import + Slide annotation bridge
-/// - Subject-scoped BM25 retrieval (100% offline capable, ₹0)
-/// - Deterministic No-Answer Gate + clickable Source Reference passages
-/// - Persisted per-subject Chat History + optional encrypted BYOK AI synthesis
+/// - Sculpted pill switcher: Ask Notes (RAG) | Notes & PDFs
+/// - Subject-scoped BM25 retrieval over private notes, PDFs, & slide notes
+/// - Deterministic No-Answer Gate + glowing grounded citation cards
+/// - Thinking shimmer pill + frosted passage inspector sheet
 class NotesAssistantScreen extends ConsumerStatefulWidget {
   const NotesAssistantScreen({super.key, required this.subjectId});
 
@@ -31,23 +34,27 @@ class NotesAssistantScreen extends ConsumerStatefulWidget {
       _NotesAssistantScreenState();
 }
 
-class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen> {
   final TextEditingController _queryController = TextEditingController();
   final ScrollController _chatScrollController = ScrollController();
+  int _activeTab = 0; // 0: Ask Notes, 1: Notes & PDFs
   bool _sending = false;
   bool _importingPdf = false;
+  bool _hasInput = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _queryController.addListener(() {
+      final nonEmpty = _queryController.text.trim().isNotEmpty;
+      if (nonEmpty != _hasInput) {
+        setState(() => _hasInput = nonEmpty);
+      }
+    });
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
     _queryController.dispose();
     _chatScrollController.dispose();
     super.dispose();
@@ -58,7 +65,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
       if (_chatScrollController.hasClients) {
         _chatScrollController.animateTo(
           _chatScrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 260),
+          duration: const Duration(milliseconds: 280),
           curve: Curves.easeOutCubic,
         );
       }
@@ -291,19 +298,37 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border.all(color: border),
           ),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: border,
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
               Row(
                 children: [
-                  const Icon(
-                    Icons.menu_book_rounded,
-                    color: AppColors.cyan,
-                    size: 20,
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.cyan.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.menu_book_rounded,
+                      color: AppColors.cyan,
+                      size: 18,
+                    ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       refItem.noteTitle,
@@ -318,6 +343,9 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                     decoration: BoxDecoration(
                       color: AppColors.indigo.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                      border: Border.all(
+                        color: AppColors.indigo.withValues(alpha: 0.35),
+                      ),
                     ),
                     child: Text(
                       '${(refItem.score * 100).round()}% match',
@@ -332,7 +360,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Text(
                 '${refItem.sourceType.label} · ${refItem.locationLabel}',
                 style: Theme.of(ctx).textTheme.bodyMedium,
@@ -371,6 +399,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
     final accent = subject != null
         ? AppColors.fromHex(subject.colorHex)
         : AppColors.indigo;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final settingsAsync = ref.watch(byokSettingsProvider);
     final providerLabel = settingsAsync.maybeWhen(
       data: (s) => s.provider == AiProviderType.localOnly
@@ -387,12 +416,24 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
         ),
         title: Row(
           children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+            Hero(
+              tag: 'subject_icon_${widget.subjectId}',
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: accent.withValues(alpha: 0.4)),
+                ),
+                child: Icon(
+                  BentoSubjectCard.resolveIcon(subject?.iconKey ?? 'book'),
+                  color: accent,
+                  size: 15,
+                ),
+              ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 9),
             Expanded(
               child: Text(
                 '${subject?.name ?? 'Subject'} Assistant',
@@ -439,35 +480,73 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
             },
           ),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: accent,
-          labelColor: accent,
-          tabs: const [
-            Tab(
-              icon: Icon(Icons.auto_awesome_rounded, size: 18),
-              text: 'Ask Notes',
-            ),
-            Tab(
-              icon: Icon(Icons.library_books_outlined, size: 18),
-              text: 'Notes & PDFs',
-            ),
-          ],
-        ),
       ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Stack(
         children: [
-          _buildAskTab(context, accent),
-          _buildLibraryTab(context, accent),
+          Positioned(
+            top: -90,
+            right: -70,
+            child: IgnorePointer(
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      accent.withValues(alpha: isDark ? 0.12 : 0.06),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Column(
+            children: [
+              // Sculpted NotebookLM-style Segmented Pill Switcher
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: _SegmentedPillTabs(
+                  activeIndex: _activeTab,
+                  accent: accent,
+                  onChanged: (idx) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _activeTab = idx);
+                  },
+                ),
+              ),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: _activeTab == 0
+                      ? KeyedSubtree(
+                          key: const ValueKey('ask_tab'),
+                          child: _buildAskTab(context, accent, providerLabel),
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('lib_tab'),
+                          child: _buildLibraryTab(context, accent),
+                        ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildAskTab(BuildContext context, Color accent) {
+  Widget _buildAskTab(
+    BuildContext context,
+    Color accent,
+    String providerLabel,
+  ) {
     final chatAsync = ref.watch(chatHistoryProvider(widget.subjectId));
-    final notes = ref.watch(notesBySubjectProvider(widget.subjectId)).valueOrNull ?? [];
+    final notes =
+        ref.watch(notesBySubjectProvider(widget.subjectId)).valueOrNull ?? [];
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
@@ -485,33 +564,56 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                   'Who won the 2026 World Cup?',
                 ];
                 return ListView(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
                   children: [
-                    Container(
+                    BentoGlowCard(
+                      accent: accent,
+                      glowIntensity: isDark ? 0.14 : 0.08,
                       padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-                        border: Border.all(color: border),
-                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.verified_user_outlined,
-                                  color: accent, size: 20),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Subject-Scoped On-Device RAG',
-                                style: Theme.of(context).textTheme.titleMedium,
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  Icons.auto_awesome_rounded,
+                                  color: accent,
+                                  size: 18,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Subject-Scoped On-Device RAG',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                    ),
+                                    Text(
+                                      '$providerLabel · ${notes.length} indexed source(s)',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(fontSize: 12),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 12),
                           Text(
-                            'Searches this subject\'s private notes, imported PDFs, and slide annotations locally. '
-                            'Shows verifiable supporting passages, and triggers a No-Answer Gate when topics aren\'t covered.',
+                            'Ask anything about this subject\'s notes, imported PDFs, or slide annotations. '
+                            'Every claim points to verifiable passages — or triggers a No-Answer Gate when out of scope.',
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                           const SizedBox(height: 14),
@@ -522,20 +624,21 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                               for (final s in suggestions)
                                 _SuggestionChip(
                                   label: s,
+                                  accent: accent,
                                   onTap: () => _sendQuery(s),
                                 ),
                             ],
                           ),
                         ],
                       ),
-                    ),
+                    ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.05),
                   ],
                 );
               }
 
               return ListView.builder(
                 controller: _chatScrollController,
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                 itemCount: messages.length,
                 itemBuilder: (context, index) {
                   final msg = messages[index];
@@ -547,92 +650,113 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                     child: Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       constraints: BoxConstraints(
-                        maxWidth: MediaQuery.sizeOf(context).width * 0.86,
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.88,
                       ),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: isUser ? accent.withValues(alpha: 0.18) : surface,
-                        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-                        border: Border.all(
-                          color: msg.isNoAnswer
-                              ? AppColors.amber.withValues(alpha: 0.55)
-                              : isUser
-                                  ? accent.withValues(alpha: 0.45)
-                                  : border,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (msg.isNoAnswer)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.info_outline_rounded,
-                                    color: AppColors.amber,
-                                    size: 15,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'No-Answer Gate · Not in your notes',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelMedium
-                                        ?.copyWith(color: AppColors.amber),
-                                  ),
-                                ],
+                      child: isUser
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 15,
+                                vertical: 12,
                               ),
-                            ),
-                          SelectableText(
-                            msg.content,
-                            style: Theme.of(context).textTheme.bodyLarge,
-                          ),
-                          if (msg.citations.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Text(
-                              'Supporting Passages (tap to inspect):',
-                              style: Theme.of(context).textTheme.labelMedium,
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (var i = 0; i < msg.citations.length; i++)
-                                  ActionChip(
-                                    avatar: CircleAvatar(
-                                      backgroundColor: accent,
-                                      child: Text(
-                                        '${i + 1}',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    accent.withValues(alpha: 0.28),
+                                    accent.withValues(alpha: 0.14),
+                                  ],
+                                ),
+                                borderRadius:
+                                    BorderRadius.circular(AppTheme.cardRadius),
+                                border: Border.all(
+                                  color: accent.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: SelectableText(
+                                msg.content,
+                                style: Theme.of(context).textTheme.bodyLarge,
+                              ),
+                            )
+                          : msg.isNoAnswer
+                              ? Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: surface,
+                                    borderRadius: BorderRadius.circular(
+                                      AppTheme.cardRadius,
                                     ),
-                                    label: Text(
-                                      '${msg.citations[i].noteTitle} · ${msg.citations[i].locationLabel}',
-                                      overflow: TextOverflow.ellipsis,
+                                    border: Border.all(
+                                      color:
+                                          AppColors.amber.withValues(alpha: 0.6),
                                     ),
-                                    onPressed: () =>
-                                        _showPassageInspector(msg.citations[i]),
                                   ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                                  child: _AssistantMessageBody(
+                                    msg: msg,
+                                    accent: accent,
+                                    onInspect: _showPassageInspector,
+                                  ),
+                                )
+                              : BentoGlowCard(
+                                  accent: accent,
+                                  glowIntensity: isDark ? 0.11 : 0.06,
+                                  padding: const EdgeInsets.all(14),
+                                  child: _AssistantMessageBody(
+                                    msg: msg,
+                                    accent: accent,
+                                    onInspect: _showPassageInspector,
+                                  ),
+                                ),
+                    )
+                        .animate()
+                        .fadeIn(duration: 240.ms)
+                        .slideY(begin: 0.04, end: 0),
                   );
                 },
               );
             },
           ),
         ),
+
+        // Retrieval / Thinking Shimmer Pill
+        if (_sending)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                border: Border.all(color: accent.withValues(alpha: 0.38)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accent,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Searching subject notes & citations...',
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            )
+                .animate(onPlay: (c) => c.repeat(reverse: true))
+                .fade(begin: 0.65, end: 1.0, duration: 600.ms),
+          ),
+
+        // Elevated Composer Bar
         Container(
           padding: EdgeInsets.fromLTRB(
             14,
@@ -666,24 +790,31 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: Colors.white,
-                  shape: const CircleBorder(),
-                  padding: const EdgeInsets.all(13),
+              SpringTactile(
+                onTap: _sending || !_hasInput ? null : () => _sendQuery(),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: _hasInput && !_sending
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [accent, AppColors.cyan],
+                          )
+                        : null,
+                    color: _hasInput && !_sending
+                        ? null
+                        : accent.withValues(alpha: 0.25),
+                  ),
+                  child: Icon(
+                    Icons.arrow_upward_rounded,
+                    size: 20,
+                    color: _hasInput ? Colors.white : Colors.white60,
+                  ),
                 ),
-                onPressed: _sending ? null : () => _sendQuery(),
-                child: _sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.arrow_upward_rounded, size: 20),
               ),
             ],
           ),
@@ -695,13 +826,11 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
   Widget _buildLibraryTab(BuildContext context, Color accent) {
     final notesAsync = ref.watch(notesBySubjectProvider(widget.subjectId));
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Row(
             children: [
               Expanded(
@@ -709,6 +838,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                   style: FilledButton.styleFrom(
                     backgroundColor: accent,
                     foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.pillRadius),
                     ),
@@ -723,6 +853,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.cyan,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     side: BorderSide(
                       color: AppColors.cyan.withValues(alpha: 0.5),
                     ),
@@ -768,31 +899,35 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
                   final note = notes[index];
+                  final isPdf = note.sourceType == NoteSourceType.pdf;
+                  final noteAccent = isPdf ? AppColors.coral : accent;
+
                   return SpringTactile(
                     onTap: () => _showNoteEditorSheet(existing: note),
-                    child: Container(
+                    child: BentoGlowCard(
+                      accent: noteAccent,
+                      glowIntensity: isDark ? 0.09 : 0.05,
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius:
-                            BorderRadius.circular(AppTheme.cardRadius),
-                        border: Border.all(color: border),
-                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(
-                                note.sourceType == NoteSourceType.pdf
-                                    ? Icons.picture_as_pdf_rounded
-                                    : Icons.article_outlined,
-                                color: note.sourceType == NoteSourceType.pdf
-                                    ? AppColors.coral
-                                    : accent,
-                                size: 18,
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: noteAccent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  isPdf
+                                      ? Icons.picture_as_pdf_rounded
+                                      : Icons.article_outlined,
+                                  color: noteAccent,
+                                  size: 16,
+                                ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   note.title,
@@ -818,7 +953,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           Text(
                             note.content,
                             maxLines: 3,
@@ -828,7 +963,10 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
                         ],
                       ),
                     ),
-                  );
+                  )
+                      .animate(delay: Duration(milliseconds: 40 * (index % 8)))
+                      .fadeIn(duration: 280.ms)
+                      .slideY(begin: 0.05, end: 0);
                 },
               );
             },
@@ -839,15 +977,218 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen>
   }
 }
 
+class _SegmentedPillTabs extends StatelessWidget {
+  const _SegmentedPillTabs({
+    required this.activeIndex,
+    required this.accent,
+    required this.onChanged,
+  });
+
+  final int activeIndex;
+  final Color accent;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final primary =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          _TabPillItem(
+            icon: Icons.auto_awesome_rounded,
+            label: 'Ask Notes',
+            selected: activeIndex == 0,
+            accent: accent,
+            primary: primary,
+            muted: muted,
+            onTap: () => onChanged(0),
+          ),
+          _TabPillItem(
+            icon: Icons.library_books_outlined,
+            label: 'Notes & PDFs',
+            selected: activeIndex == 1,
+            accent: accent,
+            primary: primary,
+            muted: muted,
+            onTap: () => onChanged(1),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabPillItem extends StatelessWidget {
+  const _TabPillItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.primary,
+    required this.muted,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final Color accent;
+  final Color primary;
+  final Color muted;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? accent.withValues(alpha: 0.18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+            border: selected
+                ? Border.all(color: accent.withValues(alpha: 0.4))
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: selected ? accent : muted),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? primary : muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AssistantMessageBody extends StatelessWidget {
+  const _AssistantMessageBody({
+    required this.msg,
+    required this.accent,
+    required this.onInspect,
+  });
+
+  final ChatMessage msg;
+  final Color accent;
+  final ValueChanged<SourceReference> onInspect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (msg.isNoAnswer)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.amber.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                border: Border.all(color: AppColors.amber.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    color: AppColors.amber,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'No-Answer Gate · Not in your notes',
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelMedium
+                        ?.copyWith(color: AppColors.amber),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        SelectableText(
+          msg.content,
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.48),
+        ),
+        if (msg.citations.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Supporting Passages (tap to inspect):',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var i = 0; i < msg.citations.length; i++)
+                ActionChip(
+                  avatar: CircleAvatar(
+                    backgroundColor: accent,
+                    child: Text(
+                      '${i + 1}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  label: Text(
+                    '${msg.citations[i].noteTitle} · ${msg.citations[i].locationLabel}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onPressed: () => onInspect(msg.citations[i]),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _SuggestionChip extends StatelessWidget {
-  const _SuggestionChip({required this.label, required this.onTap});
+  const _SuggestionChip({
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
 
   final String label;
+  final Color accent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return ActionChip(
+      avatar: Icon(Icons.bolt_rounded, size: 15, color: accent),
       label: Text(label, style: const TextStyle(fontSize: 12)),
       onPressed: onTap,
     );

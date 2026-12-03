@@ -80,12 +80,18 @@ class _FakeChatNotifier extends ChatHistoryNotifier {
 void main() {
   testWidgets('ClassSnapApp renders dashboard title', (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: ClassSnapApp(),
+      ProviderScope(
+        overrides: [
+          subjectsProvider.overrideWith(_FakeSubjectsNotifier.new),
+        ],
+        child: const ClassSnapApp(),
       ),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 1));
     expect(find.text('Class Snap'), findsOneWidget);
+    expect(find.text('Operating Systems'), findsOneWidget);
   });
 
   testWidgets('NotesAssistantScreen displays citations, inspector & no-answer badge',

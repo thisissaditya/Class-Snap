@@ -69,8 +69,8 @@ CustomTransitionPage<void> _fadeSlidePage({
 }) {
   return CustomTransitionPage<void>(
     key: key,
-    transitionDuration: AppMotion.heroTransition,
-    reverseTransitionDuration: AppMotion.heroTransition,
+    transitionDuration: const Duration(milliseconds: 320),
+    reverseTransitionDuration: const Duration(milliseconds: 260),
     child: child,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       final curved = CurvedAnimation(
@@ -79,12 +79,15 @@ CustomTransitionPage<void> _fadeSlidePage({
       );
       return FadeTransition(
         opacity: curved,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.03),
-            end: Offset.zero,
-          ).animate(curved),
-          child: child,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.965, end: 1.0).animate(curved),
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.024),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
         ),
       );
     },
@@ -105,6 +108,8 @@ class ClassSnapApp extends ConsumerWidget {
       themeMode: themeMode,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
+      themeAnimationDuration: const Duration(milliseconds: 340),
+      themeAnimationCurve: Curves.easeInOutCubic,
       routerConfig: _router,
     );
   }

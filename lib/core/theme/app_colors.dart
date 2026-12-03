@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 
 /// Core design tokens for Class Snap (dark-first Gen-Z Bento aesthetic).
 abstract final class AppColors {
-  // Dark Mode (Default — lecture hall ergonomics)
-  static const darkCanvas = Color(0xFF0B0D12);
-  static const darkSurface = Color(0xFF151922);
-  static const darkSurfaceElevated = Color(0xFF1C212D);
-  static const darkBorder = Color(0xFF262C3A);
+  // Dark Mode (Default — Deep Midnight Bento ergonomics, never pitch #000000)
+  static const darkCanvas = Color(0xFF090B10);
+  static const darkSurface = Color(0xFF121622);
+  static const darkSurfaceElevated = Color(0xFF1A2030);
+  static const darkBorder = Color(0xFF252C3D);
   static const darkTextPrimary = Color(0xFFF8FAFC);
   static const darkTextMuted = Color(0xFF94A3B8);
 
-  // Light Mode Counterpart
+  // Light Mode Counterpart (Crisp, airy daylight)
   static const lightCanvas = Color(0xFFF8FAFC);
   static const lightSurface = Color(0xFFFFFFFF);
   static const lightBorder = Color(0xFFE2E8F0);
@@ -25,9 +25,10 @@ abstract final class AppColors {
   static const cyan = Color(0xFF06B6D4);
 
   // Frosted Glass Overlays
-  static const glassOverlayDark = Color(0xB80F172A); // rgba(15, 23, 42, 0.72)
+  static const glassOverlayDark = Color(0xC2111622); // rgba(17, 22, 34, 0.76)
+  static const glassOverlayLight = Color(0xD9FFFFFF); // rgba(255, 255, 255, 0.85)
   static const frostedGlassDark = glassOverlayDark;
-  static const glassBorderDark = Color(0x24FFFFFF);
+  static const glassBorderDark = Color(0x28FFFFFF);
 
   static const List<Color> subjectPalette = [
     indigo,

@@ -9,12 +9,13 @@ import '../../core/database/models/subject.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/bento_surface.dart';
 import '../assistant/widgets/byok_settings_sheet.dart';
 import 'providers/subjects_provider.dart';
 import 'widgets/bento_subject_card.dart';
 import 'widgets/subject_picker_sheet.dart';
 
-/// Screen 1: Bento-Grid Subject Dashboard (Home).
+/// Screen 1: Deep Midnight Bento Subject Dashboard (Home).
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -23,17 +24,50 @@ class DashboardScreen extends ConsumerWidget {
     final subjectsAsync = ref.watch(subjectsProvider);
     final selectedId = ref.watch(selectedSubjectIdProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurface;
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final iconColor =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+
+    final subjectsList = subjectsAsync.valueOrNull ?? [];
+    final Subject? activeSubject = subjectsList.isEmpty
+        ? null
+        : subjectsList.firstWhere(
+            (s) => s.id == selectedId,
+            orElse: () => subjectsList.first,
+          );
+    final activeAccent = activeSubject != null
+        ? AppColors.fromHex(activeSubject.colorHex)
+        : AppColors.indigo;
 
     return Scaffold(
       body: SafeArea(
         child: Stack(
           children: [
-            // Subtle, restrained ambient glow (top-right) for depth
+            // Dual-Orb Ambient Mesh Glow (tuned subtly for Deep Midnight)
             Positioned(
-              top: -90,
-              right: -70,
+              top: -110,
+              right: -80,
+              child: IgnorePointer(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 450),
+                  width: 280,
+                  height: 280,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        activeAccent.withValues(alpha: isDark ? 0.14 : 0.08),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: 60,
+              left: -100,
               child: IgnorePointer(
                 child: Container(
                   width: 240,
@@ -42,7 +76,7 @@ class DashboardScreen extends ConsumerWidget {
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: [
-                        AppColors.indigo.withValues(alpha: isDark ? 0.10 : 0.07),
+                        AppColors.cyan.withValues(alpha: isDark ? 0.09 : 0.05),
                         Colors.transparent,
                       ],
                     ),
@@ -50,6 +84,7 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ),
             ),
+
             CustomScrollView(
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
@@ -69,19 +104,39 @@ class DashboardScreen extends ConsumerWidget {
                                 'Class Snap',
                                 style: Theme.of(context).textTheme.displayMedium,
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Offline lecture vault',
-                                style: Theme.of(context).textTheme.bodyMedium,
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: const BoxDecoration(
+                                      color: AppColors.mint,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Offline vault · On-device RAG',
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                        ),
+                        )
+                            .animate()
+                            .fadeIn(duration: 300.ms)
+                            .slideX(begin: -0.03, end: 0, duration: 300.ms),
                         _HeaderIconButton(
                           icon: isDark
-                              ? Icons.light_mode_outlined
-                              : Icons.dark_mode_outlined,
-                          tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                              ? Icons.light_mode_rounded
+                              : Icons.dark_mode_rounded,
+                          tooltip: isDark
+                              ? 'Switch to Light Mode'
+                              : 'Switch to Dark Mode',
+                          animatedKey: ValueKey(isDark),
                           onTap: () {
                             HapticFeedback.selectionClick();
                             ref.read(themeModeProvider.notifier).state =
@@ -91,17 +146,12 @@ class DashboardScreen extends ConsumerWidget {
                         const SizedBox(width: 8),
                         _HeaderIconButton(
                           icon: Icons.auto_awesome_rounded,
+                          accent: AppColors.cyan,
                           tooltip: 'Campus Notes Assistant (RAG)',
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            final subjects = subjectsAsync.valueOrNull ?? [];
-                            if (subjects.isEmpty) return;
-                            final active = subjects.firstWhere(
-                              (s) => s.id == selectedId,
-                              orElse: () => subjects.first,
-                            );
-                            if (active.id != null) {
-                              context.push('/assistant/${active.id}');
+                            if (activeSubject?.id != null) {
+                              context.push('/assistant/${activeSubject!.id}');
                             }
                           },
                         ),
@@ -119,77 +169,79 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
 
-                // Compact Active Class / Quick-Snap Banner
-                SliverToBoxAdapter(
-                  child: subjectsAsync.maybeWhen(
-                    data: (subjects) {
-                      if (subjects.isEmpty) return const SizedBox.shrink();
-                      final active = subjects.firstWhere(
-                        (s) => s.id == selectedId,
-                        orElse: () => subjects.first,
-                      );
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                        child: SpringTactile(
-                          onTap: () => context.push('/camera'),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 11,
-                            ),
-                            decoration: BoxDecoration(
-                              color: surface,
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.pillRadius),
-                              border: Border.all(color: border),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.mint,
-                                    shape: BoxShape.circle,
-                                  ),
-                                )
-                                    .animate(
-                                      onPlay: (c) => c.repeat(reverse: true),
-                                    )
-                                    .scale(
-                                      begin: const Offset(0.85, 0.85),
-                                      end: const Offset(1.25, 1.25),
-                                      duration: 900.ms,
-                                    ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'Quick Snap: ${active.name} • Tap to capture',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(fontSize: 13),
-                                  ),
+                // Active Class Quick-Snap & Ask Banner
+                if (activeSubject != null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                      child: SpringTactile(
+                        onTap: () => context.push('/camera'),
+                        child: BentoGlowCard(
+                          accent: activeAccent,
+                          borderRadius: AppTheme.pillRadius,
+                          glowIntensity: isDark ? 0.14 : 0.08,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 9,
+                                height: 9,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.mint,
+                                  shape: BoxShape.circle,
                                 ),
-                                Icon(
-                                  Icons.arrow_forward_ios_rounded,
-                                  size: 13,
-                                  color: Theme.of(context)
+                              )
+                                  .animate(
+                                    onPlay: (c) => c.repeat(reverse: true),
+                                  )
+                                  .scale(
+                                    begin: const Offset(0.8, 0.8),
+                                    end: const Offset(1.28, 1.28),
+                                    duration: 950.ms,
+                                  ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Quick Snap · ${activeSubject.name}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
                                       .textTheme
-                                      .bodyMedium
-                                      ?.color,
+                                      .labelLarge
+                                      ?.copyWith(fontSize: 13.5),
                                 ),
-                              ],
-                            ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: activeAccent.withValues(alpha: 0.16),
+                                  borderRadius:
+                                      BorderRadius.circular(AppTheme.pillRadius),
+                                ),
+                                child: Text(
+                                  'Camera',
+                                  style: TextStyle(
+                                    color: activeAccent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      );
-                    },
-                    orElse: () => const SizedBox.shrink(),
+                      )
+                          .animate()
+                          .fadeIn(delay: 60.ms, duration: 300.ms)
+                          .slideY(begin: 0.05, end: 0),
+                    ),
                   ),
-                ),
 
                 // Asymmetric 2-Column Bento Grid
                 subjectsAsync.when(
@@ -210,7 +262,7 @@ class DashboardScreen extends ConsumerWidget {
                     }
 
                     return SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
                       sliver: SliverMasonryGrid.count(
                         crossAxisCount: 2,
                         mainAxisSpacing: 12,
@@ -238,86 +290,131 @@ class DashboardScreen extends ConsumerWidget {
               ],
             ),
 
-            // Bottom Floating Action Bar ("Snap Slide" + "+")
+            // Arc-Style Frosted Glass Floating Pill Dock
             Positioned(
               left: 0,
               right: 0,
-              bottom: 20,
+              bottom: 18,
               child: Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SpringTactile(
-                      onTap: () async {
-                        final subjects =
-                            ref.read(subjectsProvider).valueOrNull ?? [];
-                        if (subjects.isEmpty) {
-                          final created = await SubjectPickerSheet.show(context);
-                          if (created != null && context.mounted) {
-                            context.push('/camera');
+                child: FrostedGlassPill(
+                  padding: const EdgeInsets.all(6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SpringTactile(
+                        onTap: () async {
+                          final subjects =
+                              ref.read(subjectsProvider).valueOrNull ?? [];
+                          if (subjects.isEmpty) {
+                            final created =
+                                await SubjectPickerSheet.show(context);
+                            if (created != null && context.mounted) {
+                              context.push('/camera');
+                            }
+                            return;
                           }
-                          return;
-                        }
-                        if (context.mounted) context.push('/camera');
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 22,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.indigo,
-                          borderRadius:
-                              BorderRadius.circular(AppTheme.pillRadius),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.16),
-                            width: 1,
+                          if (context.mounted) context.push('/camera');
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                AppColors.indigo,
+                                Color(0xFF4F46E5),
+                              ],
+                            ),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.pillRadius),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              width: 1,
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.camera_alt_rounded,
+                                color: Colors.white,
+                                size: 19,
+                              ),
+                              SizedBox(width: 9),
+                              Text(
+                                'Snap Slide',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.camera_alt_rounded,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Snap Slide',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
+                      ),
+                      const SizedBox(width: 8),
+                      if (activeSubject != null && activeSubject.id != null) ...[
+                        SpringTactile(
+                          onTap: () =>
+                              context.push('/assistant/${activeSubject.id}'),
+                          child: Tooltip(
+                            message: 'Ask ${activeSubject.name} Notes',
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: AppColors.cyan.withValues(alpha: 0.16),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.cyan.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.auto_awesome_rounded,
+                                color: AppColors.cyan,
+                                size: 20,
                               ),
                             ),
-                          ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      SpringTactile(
+                        onTap: () => SubjectPickerSheet.show(
+                          context,
+                          activeSubjectId: selectedId,
+                        ),
+                        child: Tooltip(
+                          message: 'New or Switch Subject',
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: surface,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: border),
+                            ),
+                            child: Icon(
+                              Icons.add_rounded,
+                              color: iconColor,
+                              size: 22,
+                            ),
+                          ),
                         ),
                       ),
+                    ],
+                  ),
+                ).animate().fadeIn(duration: 380.ms).slideY(
+                      begin: 0.25,
+                      end: 0,
+                      duration: 380.ms,
+                      curve: Curves.easeOutCubic,
                     ),
-                    const SizedBox(width: 10),
-                    SpringTactile(
-                      onTap: () => SubjectPickerSheet.show(
-                        context,
-                        activeSubjectId: selectedId,
-                      ),
-                      child: Container(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          color: AppColors.darkSurface,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.darkBorder),
-                        ),
-                        child: const Icon(
-                          Icons.add_rounded,
-                          color: AppColors.darkTextPrimary,
-                          size: 24,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ],
@@ -331,15 +428,19 @@ class DashboardScreen extends ConsumerWidget {
     WidgetRef ref,
     Subject subject,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+
     HapticFeedback.mediumImpact();
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.darkSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
+      backgroundColor: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(
           top: Radius.circular(AppTheme.sheetRadius),
         ),
-        side: BorderSide(color: AppColors.darkBorder),
+        side: BorderSide(color: border),
       ),
       builder: (sheetCtx) {
         return SafeArea(
@@ -387,14 +488,18 @@ class DashboardScreen extends ConsumerWidget {
     WidgetRef ref,
     Subject subject,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final controller = TextEditingController(text: subject.name);
+
     showDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        backgroundColor: AppColors.darkSurface,
+        backgroundColor: bg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-          side: const BorderSide(color: AppColors.darkBorder),
+          side: BorderSide(color: border),
         ),
         title: const Text('Rename Subject'),
         content: TextField(
@@ -427,15 +532,27 @@ class _HeaderIconButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.accent,
+    this.animatedKey,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final Color? accent;
+  final Key? animatedKey;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tint = accent;
+    final iconWidget = Icon(
+      icon,
+      key: animatedKey,
+      size: 20,
+      color: tint,
+    );
+
     return SpringTactile(
       onTap: onTap,
       child: Tooltip(
@@ -444,13 +561,26 @@ class _HeaderIconButton extends StatelessWidget {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+            color: tint != null
+                ? tint.withValues(alpha: isDark ? 0.14 : 0.10)
+                : (isDark ? AppColors.darkSurface : AppColors.lightSurface),
             borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
             border: Border.all(
-              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              color: tint != null
+                  ? tint.withValues(alpha: 0.36)
+                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
             ),
           ),
-          child: Icon(icon, size: 20),
+          child: animatedKey == null
+              ? iconWidget
+              : AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  transitionBuilder: (child, anim) => RotationTransition(
+                    turns: Tween<double>(begin: 0.75, end: 1.0).animate(anim),
+                    child: FadeTransition(opacity: anim, child: child),
+                  ),
+                  child: iconWidget,
+                ),
         ),
       ),
     );

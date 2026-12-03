@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/database/models/slide_item.dart';
@@ -10,7 +11,9 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/bento_surface.dart';
 import '../dashboard/providers/subjects_provider.dart';
+import '../dashboard/widgets/bento_subject_card.dart';
 import 'providers/slides_provider.dart';
 
 /// Screen 4: Subject Folder Detail & Drag-to-Reorder View.
@@ -38,6 +41,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
     final accent = subject != null
         ? AppColors.fromHex(subject.colorHex)
         : AppColors.indigo;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
@@ -47,10 +51,22 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
         ),
         title: Row(
           children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+            Hero(
+              tag: 'subject_icon_${widget.subjectId}',
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: accent.withValues(alpha: 0.4)),
+                ),
+                child: Icon(
+                  BentoSubjectCard.resolveIcon(subject?.iconKey ?? 'book'),
+                  color: accent,
+                  size: 16,
+                ),
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -78,7 +94,11 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.auto_awesome_rounded, color: AppColors.cyan, size: 14),
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    color: AppColors.cyan,
+                    size: 14,
+                  ),
                   SizedBox(width: 5),
                   Text(
                     'Ask Notes',
@@ -105,148 +125,202 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: AppColors.indigo,
-        foregroundColor: Colors.white,
-        onPressed: () {
+      floatingActionButton: SpringTactile(
+        onTap: () {
           ref.read(selectedSubjectIdProvider.notifier).state = widget.subjectId;
           context.push('/camera');
         },
-        child: const Icon(Icons.camera_alt_rounded),
-      ),
-      body: slidesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error loading slides: $e')),
-        data: (allSlides) {
-          final filtered = _filterStatus == null
-              ? allSlides
-              : allSlides
-                  .where((s) => s.revisionStatus == _filterStatus)
-                  .toList();
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: FrostedGlassPill(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Sub-header & Filter Strip
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-                child: Text(
-                  '${allSlides.length} Slides • Drag handle to set study order',
-                  style: Theme.of(context).textTheme.bodyMedium,
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: accent,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.camera_alt_rounded,
+                  color: Colors.white,
+                  size: 15,
                 ),
               ),
-              SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  children: [
-                    _FilterPill(
-                      label: 'All',
-                      selected: _filterStatus == null,
-                      onTap: () => setState(() => _filterStatus = null),
-                    ),
-                    const SizedBox(width: 8),
-                    for (final status in RevisionStatus.values) ...[
-                      _FilterPill(
-                        label: status.label,
-                        selected: _filterStatus == status,
-                        onTap: () => setState(() => _filterStatus = status),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                  ],
+              const SizedBox(width: 9),
+              Text(
+                'Snap Slide',
+                style: TextStyle(
+                  color: isDark
+                      ? AppColors.darkTextPrimary
+                      : AppColors.lightTextPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
                 ),
-              ),
-              const SizedBox(height: 12),
-
-              // Main Content
-              Expanded(
-                child: filtered.isEmpty
-                    ? Center(
-                        child: Text(
-                          allSlides.isEmpty
-                              ? 'No slides yet. Tap the camera button to snap your first slide.'
-                              : 'No slides match this filter.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      )
-                    : _gridMode
-                        ? GridView.builder(
-                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
-                            gridDelegate:
-                                const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              mainAxisSpacing: 12,
-                              crossAxisSpacing: 12,
-                              childAspectRatio: 0.86,
-                            ),
-                            itemCount: filtered.length,
-                            itemBuilder: (context, idx) {
-                              final slide = filtered[idx];
-                              return _SlideGridTile(
-                                slide: slide,
-                                sequenceNumber: idx + 1,
-                                onTap: () => context.push(
-                                  '/viewer/${widget.subjectId}',
-                                  extra: idx,
-                                ),
-                              );
-                            },
-                          )
-                        : ReorderableListView.builder(
-                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
-                            buildDefaultDragHandles: false,
-                            itemCount: filtered.length,
-                            onReorderStart: (_) =>
-                                HapticFeedback.mediumImpact(),
-                            onReorder: (oldIndex, newIndex) {
-                              if (_filterStatus != null) return;
-                              HapticFeedback.selectionClick();
-                              ref
-                                  .read(
-                                    slidesBySubjectProvider(widget.subjectId)
-                                        .notifier,
-                                  )
-                                  .reorder(oldIndex, newIndex);
-                            },
-                            proxyDecorator: (child, index, animation) {
-                              return Material(
-                                color: Colors.transparent,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(
-                                      AppTheme.innerTileRadius,
-                                    ),
-                                    border: Border.all(
-                                      color: AppColors.indigo,
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: child,
-                                ),
-                              );
-                            },
-                            itemBuilder: (context, idx) {
-                              final slide = filtered[idx];
-                              return _SlideReorderRow(
-                                key: ValueKey(slide.id ?? idx),
-                                slide: slide,
-                                index: idx,
-                                accent: accent,
-                                canDrag: _filterStatus == null,
-                                onTap: () => context.push(
-                                  '/viewer/${widget.subjectId}',
-                                  extra: idx,
-                                ),
-                              );
-                            },
-                          ),
               ),
             ],
-          );
-        },
+          ),
+        ),
+      ),
+      body: Stack(
+        children: [
+          Positioned(
+            top: -80,
+            right: -60,
+            child: IgnorePointer(
+              child: Container(
+                width: 220,
+                height: 220,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      accent.withValues(alpha: isDark ? 0.12 : 0.06),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          slidesAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(child: Text('Error loading slides: $e')),
+            data: (allSlides) {
+              final filtered = _filterStatus == null
+                  ? allSlides
+                  : allSlides
+                      .where((s) => s.revisionStatus == _filterStatus)
+                      .toList();
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                    child: Text(
+                      '${allSlides.length} Slides · Drag handle to set study order',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                  SizedBox(
+                    height: 36,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      children: [
+                        _FilterPill(
+                          label: 'All',
+                          accent: accent,
+                          selected: _filterStatus == null,
+                          onTap: () => setState(() => _filterStatus = null),
+                        ),
+                        const SizedBox(width: 8),
+                        for (final status in RevisionStatus.values) ...[
+                          _FilterPill(
+                            label: status.label,
+                            accent: accent,
+                            selected: _filterStatus == status,
+                            onTap: () => setState(() => _filterStatus = status),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Text(
+                              allSlides.isEmpty
+                                  ? 'No slides yet. Tap Snap Slide to capture your first slide.'
+                                  : 'No slides match this filter.',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          )
+                        : _gridMode
+                            ? GridView.builder(
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 4, 20, 100),
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  mainAxisSpacing: 12,
+                                  crossAxisSpacing: 12,
+                                  childAspectRatio: 0.86,
+                                ),
+                                itemCount: filtered.length,
+                                itemBuilder: (context, idx) {
+                                  final slide = filtered[idx];
+                                  return _SlideGridTile(
+                                    slide: slide,
+                                    accent: accent,
+                                    sequenceNumber: idx + 1,
+                                    onTap: () => context.push(
+                                      '/viewer/${widget.subjectId}',
+                                      extra: idx,
+                                    ),
+                                  );
+                                },
+                              )
+                            : ReorderableListView.builder(
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 4, 20, 100),
+                                buildDefaultDragHandles: false,
+                                itemCount: filtered.length,
+                                onReorderStart: (_) =>
+                                    HapticFeedback.mediumImpact(),
+                                onReorder: (oldIndex, newIndex) {
+                                  if (_filterStatus != null) return;
+                                  HapticFeedback.selectionClick();
+                                  ref
+                                      .read(
+                                        slidesBySubjectProvider(widget.subjectId)
+                                            .notifier,
+                                      )
+                                      .reorder(oldIndex, newIndex);
+                                },
+                                proxyDecorator: (child, index, animation) {
+                                  return Material(
+                                    color: Colors.transparent,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(
+                                          AppTheme.innerTileRadius,
+                                        ),
+                                        border: Border.all(
+                                          color: accent,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                itemBuilder: (context, idx) {
+                                  final slide = filtered[idx];
+                                  return _SlideReorderRow(
+                                    key: ValueKey(slide.id ?? idx),
+                                    slide: slide,
+                                    index: idx,
+                                    accent: accent,
+                                    canDrag: _filterStatus == null,
+                                    onTap: () => context.push(
+                                      '/viewer/${widget.subjectId}',
+                                      extra: idx,
+                                    ),
+                                  );
+                                },
+                              ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -255,39 +329,41 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
 class _FilterPill extends StatelessWidget {
   const _FilterPill({
     required this.label,
+    required this.accent,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
+  final Color accent;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+
     return SpringTactile(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.indigo.withValues(alpha: 0.16)
-              : AppColors.darkSurface,
+          color: selected ? accent.withValues(alpha: 0.16) : surface,
           borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-          border: Border.all(
-            color: selected ? AppColors.indigo : AppColors.darkBorder,
-          ),
+          border: Border.all(color: selected ? accent : border),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
-            color: selected
-                ? AppColors.indigo
-                : AppColors.darkTextMuted,
+            color: selected ? accent : muted,
           ),
         ),
       ),
@@ -313,27 +389,29 @@ class _SlideReorderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
     final seq = (index + 1).toString().padLeft(2, '0');
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: SpringTactile(
         onTap: onTap,
-        child: Container(
+        child: BentoGlowCard(
+          accent: accent,
+          borderRadius: AppTheme.innerTileRadius,
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AppColors.darkSurface,
-            borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
-            border: Border.all(color: AppColors.darkBorder),
-          ),
+          glowIntensity: isDark ? 0.08 : 0.05,
           child: Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: 32,
+                height: 32,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
+                  color: accent.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: accent.withValues(alpha: 0.3)),
                 ),
                 child: Text(
                   seq,
@@ -353,6 +431,7 @@ class _SlideReorderRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   child: _SlideThumbnail(
                     relPath: slide.imageRelPath,
+                    accent: accent,
                     width: 58,
                     height: 58,
                   ),
@@ -405,11 +484,11 @@ class _SlideReorderRow extends StatelessWidget {
               if (canDrag)
                 ReorderableDragStartListener(
                   index: index,
-                  child: const Padding(
-                    padding: EdgeInsets.all(6),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
                     child: Icon(
                       Icons.drag_indicator_rounded,
-                      color: AppColors.darkTextMuted,
+                      color: muted,
                     ),
                   ),
                 ),
@@ -417,31 +496,40 @@ class _SlideReorderRow extends StatelessWidget {
           ),
         ),
       ),
-    );
+    )
+        .animate(delay: Duration(milliseconds: 35 * (index % 8)))
+        .fadeIn(duration: 280.ms, curve: Curves.easeOutCubic)
+        .slideY(begin: 0.05, end: 0, duration: 280.ms);
   }
 }
 
 class _SlideGridTile extends StatelessWidget {
   const _SlideGridTile({
     required this.slide,
+    required this.accent,
     required this.sequenceNumber,
     required this.onTap,
   });
 
   final SlideItem slide;
+  final Color accent;
   final int sequenceNumber;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final seq = sequenceNumber.toString().padLeft(2, '0');
+
     return SpringTactile(
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.darkSurface,
+          color: surface,
           borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
-          border: Border.all(color: AppColors.darkBorder),
+          border: Border.all(color: border),
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
@@ -450,6 +538,7 @@ class _SlideGridTile extends StatelessWidget {
             children: [
               _SlideThumbnail(
                 relPath: slide.imageRelPath,
+                accent: accent,
                 width: double.infinity,
                 height: double.infinity,
               ),
@@ -481,23 +570,33 @@ class _SlideGridTile extends StatelessWidget {
           ),
         ),
       ),
-    );
+    )
+        .animate(delay: Duration(milliseconds: 35 * (sequenceNumber % 8)))
+        .fadeIn(duration: 280.ms)
+        .scale(begin: const Offset(0.96, 0.96), end: const Offset(1, 1));
   }
 }
 
 class _SlideThumbnail extends StatelessWidget {
   const _SlideThumbnail({
     required this.relPath,
+    required this.accent,
     required this.width,
     required this.height,
   });
 
   final String relPath;
+  final Color accent;
   final double width;
   final double height;
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurfaceElevated : AppColors.lightCanvas;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+
     if (relPath.startsWith('blob:') || relPath.startsWith('http')) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
@@ -518,17 +617,17 @@ class _SlideThumbnail extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              AppColors.indigo.withValues(alpha: 0.25),
-              AppColors.darkSurfaceElevated,
+              accent.withValues(alpha: 0.24),
+              surface,
             ],
           ),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.darkBorder),
+          border: Border.all(color: border),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.slideshow_rounded,
           size: 22,
-          color: AppColors.indigo,
+          color: accent,
         ),
       );
     }
@@ -540,10 +639,10 @@ class _SlideThumbnail extends StatelessWidget {
           return Container(
             width: width,
             height: height,
-            color: AppColors.darkCanvas,
-            child: const Icon(
+            color: surface,
+            child: Icon(
               Icons.image_outlined,
-              color: AppColors.darkTextMuted,
+              color: muted,
             ),
           );
         }

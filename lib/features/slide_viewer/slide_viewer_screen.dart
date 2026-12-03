@@ -11,6 +11,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/bento_surface.dart';
 import '../folder_detail/providers/slides_provider.dart';
 import 'widgets/voice_note_bar.dart';
 
@@ -147,22 +148,16 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                 },
               ),
 
-              // Top Translucent Overlay
+              // Top Frosted Glass Overlay
               Positioned(
                 top: MediaQuery.paddingOf(context).top + 10,
                 left: 16,
                 right: 16,
-                child: Container(
+                child: FrostedGlassPill(
+                  forceDark: true,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.frostedGlassDark,
-                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
-                    ),
+                    vertical: 4,
                   ),
                   child: Row(
                     children: [

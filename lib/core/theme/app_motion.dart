@@ -89,8 +89,13 @@ class _TactileScaleState extends State<TactileScale>
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, child) {
-          final scale = 1.0 - (_controller.value * (1.0 - widget.scaleDown));
-          return Transform.scale(scale: scale, child: child);
+          final t = _controller.value.clamp(0.0, 1.0);
+          final scale = 1.0 - (t * (1.0 - widget.scaleDown));
+          final opacity = 1.0 - (t * 0.08);
+          return Opacity(
+            opacity: opacity,
+            child: Transform.scale(scale: scale, child: child),
+          );
         },
         child: widget.child,
       ),
