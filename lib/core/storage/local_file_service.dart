@@ -28,10 +28,24 @@ class LocalFileService {
   }
 
   /// Resolves a SQLite-stored relative path (e.g. `subjects/sub_1/slides/slide_abc.jpg`)
-  /// into an absolute [File] inside `app_vault/`.
+  /// into an absolute [File] inside `app_vault/`, guarding against path traversal.
   Future<File> resolveRelativeFile(String relPath) async {
+    final trimmed = relPath.trim();
+    if (trimmed.isEmpty || p.isAbsolute(trimmed)) {
+      throw ArgumentError.value(relPath, 'relPath', 'Relative vault path required.');
+    }
+    final normalizedRel = p.normalize(trimmed);
+    if (normalizedRel == '..' ||
+        normalizedRel.startsWith('..${p.separator}') ||
+        normalizedRel.startsWith('../')) {
+      throw StateError('Blocked path traversal attempt outside app_vault.');
+    }
     final vault = await vaultDirectory;
-    return File(p.join(vault.path, relPath));
+    final resolvedPath = p.normalize(p.join(vault.path, normalizedRel));
+    if (!p.isWithin(p.normalize(vault.path), resolvedPath)) {
+      throw StateError('Blocked path traversal attempt outside app_vault.');
+    }
+    return File(resolvedPath);
   }
 
   /// Copies/saves a captured JPEG into `app_vault/subjects/sub_{subjectId}/slides/`

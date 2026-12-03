@@ -321,11 +321,13 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
   }
 
   Future<void> _editTopicDialog(BuildContext context, SlideItem slide) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final controller = TextEditingController(text: slide.topicLabel);
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkSurface,
+        backgroundColor: bg,
         title: const Text('Topic Title'),
         content: TextField(
           controller: controller,
@@ -352,10 +354,12 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
   }
 
   Future<void> _confirmDelete(BuildContext context, SlideItem slide) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkSurface,
+        backgroundColor: bg,
         title: const Text('Delete Slide?'),
         content: const Text(
           'This removes the slide from your private offline vault.',

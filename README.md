@@ -34,6 +34,8 @@ Most student AI apps rely on a shared cloud database and embedded API keys, whic
 
 - **Strict Subject-Scoped Retrieval:** Queries filter `subject_id` at both the SQLite query boundary and the in-memory `RagEngine` boundary — notes from one subject never bleed into another.
 - **Deterministic No-Answer Gate:** Queries below the relevance threshold (`minRelevanceScore = 0.16`) are rejected locally without invoking an external LLM, preventing hallucinations and saving API quota.
+- **App-Private Vault Isolation:** `LocalFileService` canonicalizes paths and rejects `..` traversal or absolute paths outside `app_vault/`.
+- **Android OS Hardening:** `android:allowBackup="false"` prevents unencrypted cloud/ADB extraction of local notes/keys, and `network_security_config.xml` blocks external cleartext HTTP while allowing loopback-only local Ollama.
 - **Header-Only API Auth:** Gemini BYOK keys are sent strictly in the `x-goog-api-key` HTTP header (never in URL query parameters), preventing secret leakage into HTTP logs.
 - **SSRF & Transport Guards:** `ByokAiService.validateOllamaUri` blocks unsafe schemes (`file://`, etc.) and restricts cleartext `http://` strictly to localhost, `10.0.2.2`, and private RFC1918 LAN ranges.
 - **Prompt-Injection Boundaries:** Untrusted titles, passages, and queries have XML delimiters (`<`, `>`, `&`, `"`) escaped (`escapeXmlDelimited`) and instructions isolated inside `systemInstruction` / `role: system`.
@@ -55,7 +57,7 @@ cd Class-Snap
 flutter pub get
 ```
 
-Run static analysis and unit/widget tests (`8/8` tests covering RAG, security guards & Assistant UI):
+Run static analysis and unit/widget tests (`9/9` tests covering RAG, path-isolation, SSRF guards & Assistant UI):
 ```bash
 flutter analyze
 flutter test

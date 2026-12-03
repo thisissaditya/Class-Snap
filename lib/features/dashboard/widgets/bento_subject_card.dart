@@ -8,8 +8,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/bento_surface.dart';
 
-/// Tactile Deep Midnight Bento card for a Subject Folder with animated ring
-/// and Hero icon badge continuity.
+/// Eye-relaxing Midnight Bento & Daylight card for a Subject Folder with
+/// subtle ambient glow, linear mastery bar, animated ring, and Hero icon badge.
 class BentoSubjectCard extends StatelessWidget {
   const BentoSubjectCard({
     super.key,
@@ -45,114 +45,185 @@ class BentoSubjectCard extends StatelessWidget {
     final textMuted =
         isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
 
-    // Subtle asymmetric Bento height variation for visual rhythm
     final isTall = index % 3 == 0;
     final heroTag = 'subject_icon_${subject.id ?? index}';
+    final iconData = resolveIcon(subject.iconKey);
 
     return SpringTactile(
       onTap: onTap,
       onLongPress: onLongPress,
       child: BentoGlowCard(
         accent: accent,
-        minHeight: isTall ? 176 : 150,
-        glowIntensity: isDark ? 0.14 : 0.09,
-        child: SizedBox(
-          height: isTall ? 144 : 118,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        minHeight: isTall ? 176 : 158,
+        glowIntensity: isDark ? 0.14 : 0.08,
+        padding: EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppTheme.cardRadius - 1),
+          child: Stack(
             children: [
-              // Top Row: Hero subject icon badge + luminous accent pill
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Hero(
-                    tag: heroTag,
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: isDark ? 0.20 : 0.16),
-                        borderRadius:
-                            BorderRadius.circular(AppTheme.innerTileRadius),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.42),
-                          width: 1,
-                        ),
-                      ),
-                      child: Icon(
-                        resolveIcon(subject.iconKey),
-                        color: accent,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
-                      borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-                      border: Border.all(
-                        color: accent.withValues(alpha: 0.28),
-                      ),
-                    ),
-                    child: Text(
-                      '${subject.masteredCount}/${subject.slideCount}',
-                      style: AppTypography.tabular(
-                        TextStyle(
-                          color: accent,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              // Subtle background watermark icon for visual depth
+              Positioned(
+                right: -12,
+                top: 22,
+                child: Icon(
+                  iconData,
+                  size: 86,
+                  color: accent.withValues(alpha: isDark ? 0.045 : 0.055),
+                ),
               ),
-
-              // Bottom Row: Subject Title, Slide Count + Animated Progress Ring
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Top Row: Hero subject icon badge + mastery ratio pill
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          subject.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(color: textPrimary, height: 1.2),
+                        Hero(
+                          tag: heroTag,
+                          child: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color:
+                                  accent.withValues(alpha: isDark ? 0.20 : 0.14),
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.innerTileRadius,
+                              ),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.40),
+                                width: 1,
+                              ),
+                            ),
+                            child: Icon(
+                              iconData,
+                              color: accent,
+                              size: 20,
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 5),
-                        Text(
-                          '${subject.slideCount} ${subject.slideCount == 1 ? 'slide' : 'slides'}',
-                          style: AppTypography.tabular(
-                            Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(color: textMuted, fontSize: 12.5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                accent.withValues(alpha: isDark ? 0.15 : 0.12),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.pillRadius),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Text(
+                            '${subject.masteredCount}/${subject.slideCount}',
+                            style: AppTypography.tabular(
+                              TextStyle(
+                                color: accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  _RevisionProgressRing(
-                    progress: subject.revisionProgress,
-                    percent: subject.revisionPercent,
-                    accent: accent,
-                    trackColor: border,
-                    textColor: textPrimary,
-                  ),
-                ],
+                    SizedBox(height: isTall ? 28 : 16),
+
+                    // Title + Slide count + Circular Progress Ring
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                subject.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(
+                                      color: textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.2,
+                                    ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                '${subject.slideCount} ${subject.slideCount == 1 ? 'slide' : 'slides'}',
+                                style: AppTypography.tabular(
+                                  Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(
+                                        color: textMuted,
+                                        fontSize: 12.5,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _RevisionProgressRing(
+                          progress: subject.revisionProgress,
+                          percent: subject.revisionPercent,
+                          accent: accent,
+                          trackColor: border,
+                          textColor: textPrimary,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Sleek animated linear mastery progress strip
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                      child: SizedBox(
+                        height: 4,
+                        child: Stack(
+                          children: [
+                            Container(
+                              color: border.withValues(alpha: isDark ? 0.7 : 0.9),
+                            ),
+                            TweenAnimationBuilder<double>(
+                              tween: Tween(
+                                begin: 0,
+                                end: subject.revisionProgress.clamp(0.0, 1.0),
+                              ),
+                              duration: const Duration(milliseconds: 650),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, value, _) {
+                                return FractionallySizedBox(
+                                  widthFactor: value,
+                                  alignment: Alignment.centerLeft,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          accent,
+                                          Color.lerp(accent, Colors.white, 0.25) ??
+                                              accent,
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

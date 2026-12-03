@@ -3,9 +3,8 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'app_theme.dart';
 
-/// Deep Midnight Bento surface with a subtle top-left radial accent wash
-/// and luminous hairline rim highlight in Dark Mode, while preserving crisp
-/// tinted cards in Light Mode.
+/// Eye-relaxing Midnight Bento & Daylight surface with subtle top-left radial
+/// accent wash, luminous hairline border, and gentle depth shadow in Light Mode.
 class BentoGlowCard extends StatelessWidget {
   const BentoGlowCard({
     super.key,
@@ -31,16 +30,26 @@ class BentoGlowCard extends StatelessWidget {
     final baseBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
 
     return Container(
-      constraints: minHeight != null ? BoxConstraints(minHeight: minHeight!) : null,
+      constraints:
+          minHeight != null ? BoxConstraints(minHeight: minHeight!) : null,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.08),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
               ? [
-                  accent.withValues(alpha: glowIntensity * 2.2),
-                  baseBorder.withValues(alpha: 0.75),
+                  accent.withValues(alpha: glowIntensity * 2.1),
+                  baseBorder.withValues(alpha: 0.8),
                 ]
               : [
                   accent.withValues(alpha: 0.28),
@@ -55,7 +64,7 @@ class BentoGlowCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(borderRadius - 1),
           gradient: isDark
               ? RadialGradient(
-                  center: const Alignment(-0.85, -0.85),
+                  center: const Alignment(-0.82, -0.82),
                   radius: 1.45,
                   colors: [
                     Color.alphaBlend(
@@ -70,11 +79,11 @@ class BentoGlowCard extends StatelessWidget {
                   end: Alignment.bottomRight,
                   colors: [
                     Color.alphaBlend(
-                      accent.withValues(alpha: 0.10),
+                      accent.withValues(alpha: 0.08),
                       baseSurface,
                     ),
                     Color.alphaBlend(
-                      accent.withValues(alpha: 0.05),
+                      accent.withValues(alpha: 0.03),
                       baseSurface,
                     ),
                   ],
@@ -87,7 +96,7 @@ class BentoGlowCard extends StatelessWidget {
 }
 
 /// Arc-style frosted glass pill shell (`BackdropFilter`) for persistent docks
-/// and top HUD bars. Avoid placing inside scrolling list items for 120Hz speed.
+/// and top HUD bars.
 class FrostedGlassPill extends StatelessWidget {
   const FrostedGlassPill({
     super.key,
@@ -105,10 +114,11 @@ class FrostedGlassPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = forceDark || Theme.of(context).brightness == Brightness.dark;
-    final fill = isDark ? AppColors.glassOverlayDark : AppColors.glassOverlayLight;
+    final fill =
+        isDark ? AppColors.glassOverlayDark : AppColors.glassOverlayLight;
     final rim = isDark
         ? Colors.white.withValues(alpha: 0.14)
-        : AppColors.lightBorder.withValues(alpha: 0.9);
+        : AppColors.lightBorder.withValues(alpha: 0.95);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
@@ -122,7 +132,7 @@ class FrostedGlassPill extends StatelessWidget {
             border: Border.all(color: rim, width: 1),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.08),
                 blurRadius: 24,
                 offset: const Offset(0, 10),
               ),

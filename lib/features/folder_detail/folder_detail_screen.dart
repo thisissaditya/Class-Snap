@@ -184,10 +184,14 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
               ),
             ),
           ),
-          slidesAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Error loading slides: $e')),
-            data: (allSlides) {
+          Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: slidesAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (e, _) => Center(child: Text('Error loading slides: $e')),
+                data: (allSlides) {
               final filtered = _filterStatus == null
                   ? allSlides
                   : allSlides
@@ -319,6 +323,8 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                 ],
               );
             },
+          ),
+            ),
           ),
         ],
       ),

@@ -23,15 +23,19 @@ class SubjectPickerSheet extends ConsumerStatefulWidget {
     BuildContext context, {
     int? activeSubjectId,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+
     return showModalBottomSheet<Subject>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.darkSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
+      backgroundColor: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(
           top: Radius.circular(AppTheme.sheetRadius),
         ),
-        side: BorderSide(color: AppColors.darkBorder, width: 1),
+        side: BorderSide(color: border, width: 1),
       ),
       builder: (_) => SubjectPickerSheet(activeSubjectId: activeSubjectId),
     );
@@ -79,6 +83,11 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
   Widget build(BuildContext context) {
     final subjectsAsync = ref.watch(subjectsProvider);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final innerBg = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final primary =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
@@ -86,13 +95,12 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Drag handle
           Center(
             child: Container(
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.darkBorder,
+                color: border,
                 borderRadius: BorderRadius.circular(AppTheme.pillRadius),
               ),
             ),
@@ -124,9 +132,10 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppColors.darkCanvas,
-                    borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
-                    border: Border.all(color: AppColors.darkBorder),
+                    color: innerBg,
+                    borderRadius:
+                        BorderRadius.circular(AppTheme.innerTileRadius),
+                    border: Border.all(color: border),
                   ),
                   child: Text(
                     'No subjects yet — create your first subject below.',
@@ -166,11 +175,11 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
                         decoration: BoxDecoration(
                           color: isActive
                               ? accent.withValues(alpha: 0.14)
-                              : AppColors.darkCanvas,
+                              : innerBg,
                           borderRadius:
                               BorderRadius.circular(AppTheme.innerTileRadius),
                           border: Border.all(
-                            color: isActive ? accent : AppColors.darkBorder,
+                            color: isActive ? accent : border,
                             width: isActive ? 1.5 : 1,
                           ),
                         ),
@@ -228,7 +237,7 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
           ),
 
           const SizedBox(height: 18),
-          const Divider(height: 1, color: AppColors.darkBorder),
+          Divider(height: 1, color: border),
           const SizedBox(height: 16),
 
           // Inline "+ New Subject" row + 5 accent color circles
@@ -252,7 +261,7 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
                     hintText: 'e.g. Operating Systems',
                     hintStyle: Theme.of(context).textTheme.bodyMedium,
                     filled: true,
-                    fillColor: AppColors.darkCanvas,
+                    fillColor: innerBg,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 12,
@@ -260,12 +269,12 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
                     border: OutlineInputBorder(
                       borderRadius:
                           BorderRadius.circular(AppTheme.innerTileRadius),
-                      borderSide: const BorderSide(color: AppColors.darkBorder),
+                      borderSide: BorderSide(color: border),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius:
                           BorderRadius.circular(AppTheme.innerTileRadius),
-                      borderSide: const BorderSide(color: AppColors.darkBorder),
+                      borderSide: BorderSide(color: border),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius:
@@ -327,7 +336,7 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
                     color: color,
                     shape: BoxShape.circle,
                     border: selected
-                        ? Border.all(color: Colors.white, width: 2.5)
+                        ? Border.all(color: primary, width: 2.5)
                         : null,
                   ),
                 ),

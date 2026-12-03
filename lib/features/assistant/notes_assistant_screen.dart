@@ -502,37 +502,44 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen> {
               ),
             ),
           ),
-          Column(
-            children: [
-              // Sculpted NotebookLM-style Segmented Pill Switcher
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: _SegmentedPillTabs(
-                  activeIndex: _activeTab,
-                  accent: accent,
-                  onChanged: (idx) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _activeTab = idx);
-                  },
-                ),
+          Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
+                children: [
+                  // Sculpted NotebookLM-style Segmented Pill Switcher
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: _SegmentedPillTabs(
+                      activeIndex: _activeTab,
+                      accent: accent,
+                      onChanged: (idx) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _activeTab = idx);
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 240),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _activeTab == 0
+                          ? KeyedSubtree(
+                              key: const ValueKey('ask_tab'),
+                              child:
+                                  _buildAskTab(context, accent, providerLabel),
+                            )
+                          : KeyedSubtree(
+                              key: const ValueKey('lib_tab'),
+                              child: _buildLibraryTab(context, accent),
+                            ),
+                    ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: _activeTab == 0
-                      ? KeyedSubtree(
-                          key: const ValueKey('ask_tab'),
-                          child: _buildAskTab(context, accent, providerLabel),
-                        )
-                      : KeyedSubtree(
-                          key: const ValueKey('lib_tab'),
-                          child: _buildLibraryTab(context, accent),
-                        ),
-                ),
-              ),
-            ],
+            ),
           ),
         ],
       ),
