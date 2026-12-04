@@ -33,6 +33,8 @@ class CameraScreen extends ConsumerStatefulWidget {
 
 class _CameraScreenState extends ConsumerState<CameraScreen> {
   static const Duration _maxVoiceDuration = Duration(minutes: 5);
+  static const int _burstShotsPerTap = 3;
+  static const Duration _burstInterval = Duration(milliseconds: 420);
 
   CameraController? _controller;
   final AudioRecorder _recorder = AudioRecorder();
@@ -41,7 +43,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   String? _cameraError;
   bool _flashOn = false;
   bool _framingGrid = false;
+  bool _burstMode = false;
   bool _capturing = false;
+  int _burstProgress = 0;
   int _sessionSnapCount = 0;
   File? _lastSnappedFile;
   String? _lastSnappedWebUrl;
@@ -157,9 +161,70 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       return;
     }
 
-    // Fallback when running on Web without an active webcam
-    if (kIsWeb && (_controller == null || !_controller!.value.isInitialized)) {
-      HapticFeedback.mediumImpact();
+    final webPreviewOnly =
+        kIsWeb && (_controller == null || !_controller!.value.isInitialized);
+    if (!webPreviewOnly &&
+        (_controller == null || !_controller!.value.isInitialized)) {
+      return;
+    }
+
+    final shots = _burstMode ? _burstShotsPerTap : 1;
+    setState(() {
+      _capturing = true;
+      _burstProgress = _burstMode ? 1 : 0;
+    });
+
+    var capturedInRun = 0;
+    try {
+      for (var i = 0; i < shots; i++) {
+        if (!mounted) break;
+        if (_burstMode) {
+          setState(() => _burstProgress = i + 1);
+        }
+        HapticFeedback.mediumImpact();
+        await _captureSingleFrame(
+          subjectId,
+          webPreviewOnly: webPreviewOnly,
+        );
+        capturedInRun++;
+        if (i + 1 < shots && mounted) {
+          await Future<void>.delayed(_burstInterval);
+        }
+      }
+
+      if (mounted && _burstMode && capturedInRun > 1) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              kIsWeb
+                  ? 'Captured $capturedInRun-slide burst (preview).'
+                  : 'Captured $capturedInRun-slide burst -> queued for offline OCR.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Photo capture failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _capturing = false;
+          _burstProgress = 0;
+        });
+      }
+    }
+  }
+
+  Future<void> _captureSingleFrame(
+    int subjectId, {
+    required bool webPreviewOnly,
+  }) async {
+    if (webPreviewOnly) {
       final demoSlide = await ref
           .read(slidesBySubjectProvider(subjectId).notifier)
           .addDemoSlide();
@@ -171,46 +236,31 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       return;
     }
 
-    if (_controller == null || !_controller!.value.isInitialized) return;
-
-    setState(() => _capturing = true);
-    HapticFeedback.mediumImpact();
-
-    try {
-      final xFile = await _controller!.takePicture();
-      if (kIsWeb) {
-        final webSlide = await ref
-            .read(slidesBySubjectProvider(subjectId).notifier)
-            .addDemoSlide(imageUrl: xFile.path);
-        if (!mounted) return;
-        setState(() {
-          _lastSnappedWebUrl = xFile.path;
-          _lastSnappedSlide = webSlide;
-          _sessionSnapCount += 1;
-          _capturing = false;
-        });
-        return;
-      }
-
-      final photoFile = File(xFile.path);
-      final inserted = await ref
+    final xFile = await _controller!.takePicture();
+    if (kIsWeb) {
+      final webSlide = await ref
           .read(slidesBySubjectProvider(subjectId).notifier)
-          .addCapturedSlide(photoFile);
-
+          .addDemoSlide(imageUrl: xFile.path);
       if (!mounted) return;
       setState(() {
-        _lastSnappedFile = photoFile;
-        _lastSnappedSlide = inserted;
+        _lastSnappedWebUrl = xFile.path;
+        _lastSnappedSlide = webSlide;
         _sessionSnapCount += 1;
-        _capturing = false;
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _capturing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Photo capture failed: $e')),
-      );
+      return;
     }
+
+    final photoFile = File(xFile.path);
+    final inserted = await ref
+        .read(slidesBySubjectProvider(subjectId).notifier)
+        .addCapturedSlide(photoFile);
+
+    if (!mounted) return;
+    setState(() {
+      _lastSnappedFile = photoFile;
+      _lastSnappedSlide = inserted;
+      _sessionSnapCount += 1;
+    });
   }
 
   Future<void> _toggleVoiceNote() async {
@@ -521,31 +571,106 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.frostedGlassDark,
-                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
+                SpringTactile(
+                  onTap: _capturing
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _burstMode = !_burstMode);
+                        },
+                  focusBorderRadius: AppTheme.pillRadius,
+                  semanticLabel: _burstMode
+                      ? 'Burst capture mode (3 slides)'
+                      : 'Single photo mode',
+                  child: AnimatedContainer(
+                    duration: AppMotion.hoverTransition,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
                     ),
-                  ),
-                  child: const Text(
-                    'PHOTO',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
+                    decoration: BoxDecoration(
+                      color: _burstMode
+                          ? AppColors.amber.withValues(alpha: 0.24)
+                          : AppColors.frostedGlassDark,
+                      borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                      border: Border.all(
+                        color: _burstMode
+                            ? AppColors.amber
+                            : Colors.white.withValues(alpha: 0.14),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _burstMode
+                              ? Icons.burst_mode_rounded
+                              : Icons.photo_camera_rounded,
+                          size: 13,
+                          color: _burstMode ? AppColors.amber : Colors.white70,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          _burstMode ? 'BURST 3×' : 'SINGLE',
+                          style: TextStyle(
+                            color: _burstMode
+                                ? AppColors.amber
+                                : Colors.white70,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ],
             ),
           ),
+
+          // Live Burst Capture Progress Pill
+          if (_burstProgress > 0)
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: MediaQuery.paddingOf(context).bottom +
+                  (_isRecordingVoice ? 168 : 116),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.frostedGlassDark,
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                    border: Border.all(color: AppColors.amber),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.burst_mode_rounded,
+                        color: AppColors.amber,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Burst $_burstProgress / $_burstShotsPerTap',
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
 
           // Live Voice Note Recording Pill (when recording)
           if (_isRecordingVoice)
@@ -711,7 +836,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                         ),
                 ),
 
-                // Centered Circular Photo Shutter Ring
+                // Centered Circular Photo Shutter Ring (supports Single & 3× Burst)
                 SpringTactile(
                   onTap: _captureSlide,
                   child: Container(
@@ -720,14 +845,35 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 3.5),
+                      border: Border.all(
+                        color: _burstMode ? AppColors.amber : Colors.white,
+                        width: 3.5,
+                      ),
                     ),
                     child: AnimatedContainer(
                       duration: AppMotion.microInteraction,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _capturing ? AppColors.indigo : Colors.white,
+                        color: _capturing
+                            ? AppColors.indigo
+                            : (_burstMode ? AppColors.amber : Colors.white),
                       ),
+                      child: _burstMode
+                          ? Center(
+                              child: Text(
+                                _burstProgress > 0
+                                    ? '$_burstProgress/$_burstShotsPerTap'
+                                    : '3×',
+                                style: TextStyle(
+                                  color: _capturing
+                                      ? Colors.white
+                                      : const Color(0xFF090B10),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            )
+                          : null,
                     ),
                   ),
                 ),

@@ -36,6 +36,7 @@ dependencies:
   file_picker: ^13.4.1
   syncfusion_flutter_pdf: ^35.2.15
   google_mlkit_text_recognition: ^1.0.3
+  archive: ^4.7.1
 
 dev_dependencies:
   flutter_test:

@@ -8,10 +8,11 @@ Class Snap turns messy phone galleries into subject-scoped study sequences: snap
 
 ## The Core Workflow
 
-1. **Snap & Tag (`CameraScreen`)** — Open directly to a photo-only viewfinder (no video mode). Capture slides straight into app-private `app_vault/` storage so lecture photos never pollute your personal gallery.
+1. **Snap & Tag (`CameraScreen`)** — Open directly to a photo-only viewfinder (no video mode). Toggle **SINGLE** vs **BURST 3×** rapid capture straight into app-private `app_vault/` storage so lecture photos never pollute your personal gallery.
 2. **Attach Voice Context (`VoiceNoteBar`)** — Record up to 5 minutes of AAC audio explaining *how* to study a slide or what the professor emphasized.
-3. **Sequence for Study (`FolderDetailScreen`)** — Drag-and-drop slides into your custom exam study order, persisted via atomic SQLite batch transactions, and track revision status (`Pending`, `Revise Again`, `Mastered`).
+3. **Sequence for Study (`FolderDetailScreen`)** — Drag-and-drop slides into your custom exam study order, persisted via atomic SQLite batch transactions, track revision status (`Pending`, `Revise Again`, `Mastered`), and export **1-Tap Notes & Slides-to-PDF** study packets.
 4. **Ask Your Notes (`NotesAssistantScreen`)** — Add/edit private text notes or import lecture PDFs, then ask questions scoped strictly to that subject (searching across text notes, PDFs, and Phase 1 captured slide annotations). Inspect exact supporting passages, or get a deterministic **"Not found in your notes"** response when your material doesn't cover the topic.
+5. **Offline Portability & Backup (`PortabilitySheet`)** — Export your entire offline SQLite vault + `app_vault/` assets to a portable `.zip` archive (with Android Keystore BYOK keys excluded) or restore atomically with full Zip-Slip and Zip-Bomb verification.
 
 ---
 
@@ -28,6 +29,7 @@ Most student AI apps rely on a shared cloud database and embedded API keys, whic
 | **Optional AI (BYOK)** | `flutter_secure_storage` + Gemini / Groq / Ollama | Bring your own free API key (stored in Android Keystore) or point to local Ollama. Works 100% locally even without a key. |
 | **Design & Motion** | `BentoGlowCard`, `FrostedGlassPill`, `Hero`, `AnimatedTheme`, `TactileScale` | Desktop Navigation Rail (`>=780px`), Asymmetric Hero Bento spotlight + Mobile frosted dock, hover/focus accessibility, reduced-motion support, and smooth 340ms theme morphs. |
 | **State & Routing** | `flutter_riverpod` + `go_router` | Reactive per-subject providers with smooth scale-slide transitions, Weekly Timetable auto-matcher, and Exam Revision Mode. |
+| **Offline Portability** | `syncfusion_flutter_pdf` + `archive` | 1-Tap subject Notes & Slides-to-PDF export (`PdfExportService`) and full local vault `.zip` backup/restore (`ZipBackupService`). |
 
 ---
 
@@ -42,6 +44,7 @@ Most student AI apps rely on a shared cloud database and embedded API keys, whic
 - **Prompt-Injection Boundaries:** Untrusted titles, passages, and queries have XML delimiters (`<`, `>`, `&`, `"`) escaped (`escapeXmlDelimited`) and instructions isolated inside `systemInstruction` / `role: system`.
 - **Hardened PDF Ingestion:** Offloaded via `compute()`, verifies `%PDF-` magic bytes, enforces 10 MB / 250-page anti-DoS caps, and strips NUL/control bytes (`PdfParserService`).
 - **Encrypted Key Storage:** Optional BYOK API keys live in Android Keystore via `flutter_secure_storage` on mobile (or session memory only on Web preview).
+- **Zero-Secret Hardened ZIP Backups:** `ZipBackupService` excludes Android Keystore BYOK keys completely (`includesByokSecrets: false`), enforces strict **Zip-Slip** path normalization (rejecting `..`, `\`, drive letters, absolute paths, NUL bytes, and symlinks), enforces **Zip-Bomb** decompression limits (max 5,000 entries, 50 MB/file, 250 MB total uncompressed), validates JSON table schemas & foreign keys, and stages files before running an atomic SQLite transaction + rollback-guarded directory swap.
 
 ---
 
@@ -58,7 +61,7 @@ cd Class-Snap
 flutter pub get
 ```
 
-Run static analysis and unit/widget tests (`15/15` tests covering RAG, OCR/FTS5 search, Timetable auto-match, Exam Revision, security guards & responsive UI):
+Run static analysis and unit/widget tests (covering RAG, OCR/FTS5 search, Timetable auto-match, Exam Revision, Notes-to-PDF export, Burst Capture, Zip-Slip/Zip-Bomb security & responsive UI):
 ```bash
 flutter analyze
 flutter test
@@ -100,8 +103,13 @@ lib/
 │       └── app_typography.dart           # Plus Jakarta Sans, Inter & tabular figures
 └── features/
     ├── dashboard/                        # Left Navigation Rail (>=780px), Hero Bento & frosted dock
-    ├── camera/                           # Photo-only capture overlay, framing grid, AUTO timetable badge & 5-min voice notes
-    ├── folder_detail/                    # Drag-to-reorder study list, grid view, status filters
+    ├── camera/                           # Photo-only capture (Single & 3x Burst), framing grid, AUTO badge & 5-min voice notes
+    ├── folder_detail/                    # Drag-to-reorder study list, grid view, status filters & 1-Tap PDF export
+    ├── portability/
+    │   ├── services/
+    │   │   ├── pdf_export_service.dart   # Offline subject slides & notes-to-PDF generator + filename sanitizer
+    │   │   └── zip_backup_service.dart   # Hardened vault .zip export & Zip-Slip/Zip-Bomb atomic restore
+    │   └── widgets/portability_sheet.dart # Bento modal sheet for PDF export & ZIP backup/restore
     ├── slide_viewer/                     # Pinch-zoom PhotoViewGallery, clarity contrast boost, status triage & VoiceNoteBar
     ├── ocr/services/ocr_queue_service.dart  # On-device ML Kit background OCR queue into FTS5
     ├── search/vault_search_screen.dart   # Instant offline FTS5 search across topics, OCR & notes
@@ -117,6 +125,7 @@ lib/
         └── widgets/byok_settings_sheet.dart
 test/
 ├── rag_engine_test.dart                  # Chunking, subject scoping, No-Answer, SSRF, path isolation & Timetable
+├── portability_test.dart                 # Notes-to-PDF round-trip, Zip-Slip/Zip-Bomb guards, schema checks & Phase 3 UI
 └── widget_test.dart                      # Mobile/Desktop shells, Folder, Assistant, Timetable, Revision & Search UI tests
 ```
 
@@ -132,7 +141,10 @@ test/
   - [x] Page-aware PDF Text Parsing & Hardened Encrypted BYOK AI (Gemini / Groq / Ollama)
   - [x] Background ML Kit OCR queue into SQLite `fts_slides` + Instant FTS5 Vault Search
   - [x] Weekly Timetable Auto-Matcher, Lecture Clarity Filter & Active-Recall Exam Revision Mode
-- **Phase 3 — Portability (Planned):** 1-Tap Notes-to-PDF Export, Burst Capture, Local ZIP Backup & Restore.
+- **Phase 3 — Portability (Complete):**
+  - [x] 1-Tap Subject Notes & Slides-to-PDF Export (`PdfExportService`)
+  - [x] Rapid Multi-Slide Burst Capture (`BURST 3x` mode in `CameraScreen` -> `app_vault/` + ML Kit OCR queue)
+  - [x] Hardened Local Vault ZIP Backup & Atomic Restore (`ZipBackupService` with Zip-Slip, Zip-Bomb, schema/FK & zero-secret guarantees)
 
 ---
 

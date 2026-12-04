@@ -552,4 +552,67 @@ class DbHelper {
     final db = await database;
     await db.delete('timetable', where: 'id = ?', whereArgs: [slotId]);
   }
+
+  // ── Phase 3: Atomic Local Vault Backup & Restore ──────────────────────────
+
+  /// Exports all SQLite tables (excluding any external secrets or API keys,
+  /// which live strictly in Android Keystore via flutter_secure_storage).
+  Future<Map<String, dynamic>> exportFullBackupMap() async {
+    final db = await database;
+    final subjects = await db.query('subjects', orderBy: 'id ASC');
+    final timetable = await db.query('timetable', orderBy: 'id ASC');
+    final slides = await db.query('slides', orderBy: 'id ASC');
+    final notes = await db.query('notes', orderBy: 'id ASC');
+    final noteChunks = await db.query('note_chunks', orderBy: 'id ASC');
+    final chatMessages = await db.query('chat_messages', orderBy: 'id ASC');
+
+    return {
+      'subjects': subjects,
+      'timetable': timetable,
+      'slides': slides,
+      'notes': notes,
+      'note_chunks': noteChunks,
+      'chat_messages': chatMessages,
+    };
+  }
+
+  /// Replaces local SQLite tables inside a single atomic transaction after
+  /// schema/Zip-Slip/Zip-Bomb validation has already succeeded.
+  Future<void> restoreFullBackupMap(
+    Map<String, List<Map<String, dynamic>>> validated,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('chat_messages');
+      await txn.delete('note_chunks');
+      await txn.delete('notes');
+      await txn.delete('slides');
+      await txn.delete('timetable');
+      await txn.delete('subjects');
+      try {
+        await txn.delete('sqlite_sequence');
+      } catch (_) {
+        // sqlite_sequence may not exist yet on a clean database.
+      }
+
+      for (final row in validated['subjects'] ?? const []) {
+        await txn.insert('subjects', row);
+      }
+      for (final row in validated['timetable'] ?? const []) {
+        await txn.insert('timetable', row);
+      }
+      for (final row in validated['slides'] ?? const []) {
+        await txn.insert('slides', row);
+      }
+      for (final row in validated['notes'] ?? const []) {
+        await txn.insert('notes', row);
+      }
+      for (final row in validated['note_chunks'] ?? const []) {
+        await txn.insert('note_chunks', row);
+      }
+      for (final row in validated['chat_messages'] ?? const []) {
+        await txn.insert('chat_messages', row);
+      }
+    });
+  }
 }

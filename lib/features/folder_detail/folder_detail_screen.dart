@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/database/models/note_item.dart';
 import '../../core/database/models/slide_item.dart';
 import '../../core/database/models/subject.dart';
 import '../../core/storage/local_file_service.dart';
@@ -13,8 +14,10 @@ import '../../core/theme/app_states.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
+import '../assistant/providers/assistant_provider.dart';
 import '../dashboard/providers/subjects_provider.dart';
 import '../dashboard/widgets/bento_subject_card.dart';
+import '../portability/services/pdf_export_service.dart';
 import 'providers/slides_provider.dart';
 
 /// Screen 4: Subject Folder Detail & Drag-to-Reorder View.
@@ -30,6 +33,81 @@ class FolderDetailScreen extends ConsumerStatefulWidget {
 class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
   RevisionStatus? _filterStatus;
   bool _gridMode = false;
+  bool _exportingPdf = false;
+
+  Future<void> _exportSubjectPdf(
+    Subject? subject,
+    List<SlideItem> slides,
+  ) async {
+    if (_exportingPdf) return;
+    final targetSubject = subject ??
+        Subject(
+          id: widget.subjectId,
+          name: 'Subject Notes',
+          colorHex: AppColors.indigo.toARGB32().toRadixString(16),
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+        );
+
+    setState(() => _exportingPdf = true);
+    HapticFeedback.selectionClick();
+    try {
+      List<NoteItem> notes = const [];
+      try {
+        notes = await ref.read(notesBySubjectProvider(widget.subjectId).future);
+      } catch (_) {
+        notes = const [];
+      }
+
+      if (slides.isEmpty && notes.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Capture at least one slide or note before exporting PDF.'),
+          ),
+        );
+        return;
+      }
+
+      final pdfBytes = await PdfExportService.buildSubjectPdfBytes(
+        subject: targetSubject,
+        slides: slides,
+        notes: notes,
+      );
+      final fileName = PdfExportService.sanitizeFileName(
+        '${targetSubject.name}_notes',
+        extension: 'pdf',
+      );
+      final savedUri = await PdfExportService.saveExportBytes(
+        bytes: pdfBytes,
+        fileName: fileName,
+        mimeType: 'application/pdf',
+        dialogTitle: 'Export Subject Study Packet (.pdf)',
+      );
+      if (!mounted) return;
+      if (savedUri == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('PDF export canceled.')),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Exported $fileName (${(pdfBytes.length / 1024).toStringAsFixed(0)} KB).',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF export failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _exportingPdf = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,82 +159,50 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
           ],
         ),
         actions: [
-          SpringTactile(
+          _FolderActionPill(
+            icon: Icons.picture_as_pdf_rounded,
+            label: 'PDF',
+            accent: AppColors.amber,
+            tooltip: 'Export Notes & Slides to PDF',
+            semanticLabel: 'Export Subject to PDF',
+            busy: _exportingPdf,
+            showLabel: MediaQuery.sizeOf(context).width >= 540,
+            onTap: _exportingPdf
+                ? null
+                : () => _exportSubjectPdf(
+                      subject,
+                      slidesAsync.valueOrNull ?? const [],
+                    ),
+          ),
+          const SizedBox(width: 5),
+          _FolderActionPill(
+            icon: Icons.psychology_rounded,
+            label: 'Revise',
+            accent: AppColors.mint,
+            tooltip: 'Exam Revision Mode',
+            semanticLabel: 'Exam Revision Mode',
+            showLabel: MediaQuery.sizeOf(context).width >= 540,
             onTap: () {
               HapticFeedback.selectionClick();
               context.push('/revision/${widget.subjectId}');
             },
-            focusBorderRadius: AppTheme.pillRadius,
-            semanticLabel: 'Exam Revision Mode',
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.mint.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-                border: Border.all(color: AppColors.mint.withValues(alpha: 0.4)),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.psychology_rounded,
-                    color: AppColors.mint,
-                    size: 14,
-                  ),
-                  SizedBox(width: 4),
-                  Text(
-                    'Revise',
-                    style: TextStyle(
-                      color: AppColors.mint,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
-          const SizedBox(width: 6),
-          SpringTactile(
+          const SizedBox(width: 5),
+          _FolderActionPill(
+            icon: Icons.auto_awesome_rounded,
+            label: 'Ask Notes',
+            accent: AppColors.cyan,
+            tooltip: 'Ask Notes Assistant',
+            semanticLabel: 'Ask Notes Assistant',
+            showLabel: MediaQuery.sizeOf(context).width >= 540,
             onTap: () {
               HapticFeedback.selectionClick();
               context.push('/assistant/${widget.subjectId}');
             },
-            focusBorderRadius: AppTheme.pillRadius,
-            semanticLabel: 'Ask Notes Assistant',
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.cyan.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-                border: Border.all(color: AppColors.cyan.withValues(alpha: 0.4)),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.auto_awesome_rounded,
-                    color: AppColors.cyan,
-                    size: 14,
-                  ),
-                  SizedBox(width: 4),
-                  Text(
-                    'Ask Notes',
-                    style: TextStyle(
-                      color: AppColors.cyan,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 10),
             child: _ViewModePill(
               gridMode: _gridMode,
               accent: accent,
@@ -266,11 +312,14 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              _gridMode
-                                  ? '· Tap a slide to inspect or listen'
-                                  : '· Drag handle to customize study order',
-                              style: Theme.of(context).textTheme.bodyMedium,
+                            Expanded(
+                              child: Text(
+                                _gridMode
+                                    ? '· Tap a slide to inspect or listen'
+                                    : '· Drag handle to customize study order',
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
                             ),
                           ],
                         ),
@@ -918,6 +967,79 @@ class _SlideThumbnail extends StatelessWidget {
           fit: BoxFit.cover,
         );
       },
+    );
+  }
+}
+
+class _FolderActionPill extends StatelessWidget {
+  const _FolderActionPill({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.showLabel,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final String tooltip;
+  final String semanticLabel;
+  final bool showLabel;
+  final VoidCallback? onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: SpringTactile(
+        onTap: onTap,
+        focusBorderRadius: AppTheme.pillRadius,
+        semanticLabel: semanticLabel,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 10),
+          padding: EdgeInsets.symmetric(
+            horizontal: showLabel ? 11 : 8,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+            border: Border.all(color: accent.withValues(alpha: 0.4)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: accent,
+                  ),
+                )
+              else
+                Icon(icon, color: accent, size: 14),
+              if (showLabel) ...[
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: accent,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

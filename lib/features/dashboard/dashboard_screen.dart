@@ -12,6 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
 import '../assistant/widgets/byok_settings_sheet.dart';
+import '../portability/widgets/portability_sheet.dart';
 import 'providers/subjects_provider.dart';
 import 'widgets/bento_subject_card.dart';
 import 'widgets/subject_picker_sheet.dart';
@@ -149,6 +150,11 @@ class DashboardScreen extends ConsumerWidget {
                                           context,
                                           activeSubjectId: selectedId,
                                         ),
+                                        onOpenPortability: () =>
+                                            PortabilitySheet.show(
+                                          context,
+                                          initialSubjectId: activeSubject?.id,
+                                        ),
                                       )
                                     : _MobileHeader(
                                         isDark: isDark,
@@ -256,6 +262,12 @@ class DashboardScreen extends ConsumerWidget {
                                               overallPercent: overallPercent,
                                               onOpenTimetable: () =>
                                                   context.push('/timetable'),
+                                              onOpenPortability: () =>
+                                                  PortabilitySheet.show(
+                                                context,
+                                                initialSubjectId:
+                                                    activeSubject.id,
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -326,15 +338,31 @@ class DashboardScreen extends ConsumerWidget {
                                 if (subjects.isEmpty) {
                                   return SliverFillRemaining(
                                     hasScrollBody: false,
-                                    child: StateFeedbackCard(
-                                      icon: Icons.camera_enhance_rounded,
-                                      accent: AppColors.indigo,
-                                      title: 'Your lecture vault is empty',
-                                      subtitle:
-                                          'Create a subject folder and snap slides straight into private offline storage—zero gallery clutter.',
-                                      actionLabel: '+ Create First Subject',
-                                      onAction: () =>
-                                          SubjectPickerSheet.show(context),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        StateFeedbackCard(
+                                          icon: Icons.camera_enhance_rounded,
+                                          accent: AppColors.indigo,
+                                          title: 'Your lecture vault is empty',
+                                          subtitle:
+                                              'Create a subject folder and snap slides straight into private offline storage—zero gallery clutter.',
+                                          actionLabel: '+ Create First Subject',
+                                          onAction: () =>
+                                              SubjectPickerSheet.show(context),
+                                        ),
+                                        TextButton.icon(
+                                          onPressed: () =>
+                                              PortabilitySheet.show(context),
+                                          icon: const Icon(
+                                            Icons.unarchive_rounded,
+                                            size: 17,
+                                          ),
+                                          label: const Text(
+                                            'Restore Backup (.zip)',
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   );
                                 }
@@ -547,6 +575,10 @@ class DashboardScreen extends ConsumerWidget {
                     activeSubjectId: selectedId,
                   ),
                   onOpenByok: () => ByokSettingsSheet.show(context),
+                  onOpenPortability: () => PortabilitySheet.show(
+                    context,
+                    initialSubjectId: activeSubject?.id,
+                  ),
                   onToggleTheme: () {
                     HapticFeedback.selectionClick();
                     ref.read(themeModeProvider.notifier).state =
@@ -680,6 +712,7 @@ class _DesktopNavigationRail extends StatelessWidget {
     required this.onOpenRevision,
     required this.onNewSubject,
     required this.onOpenByok,
+    required this.onOpenPortability,
     required this.onToggleTheme,
   });
 
@@ -695,6 +728,7 @@ class _DesktopNavigationRail extends StatelessWidget {
   final VoidCallback onOpenRevision;
   final VoidCallback onNewSubject;
   final VoidCallback onOpenByok;
+  final VoidCallback onOpenPortability;
   final VoidCallback onToggleTheme;
 
   @override
@@ -850,6 +884,13 @@ class _DesktopNavigationRail extends StatelessWidget {
                   label: 'AI & Privacy (BYOK)',
                   accent: AppColors.indigo,
                   onTap: onOpenByok,
+                ),
+                const SizedBox(height: 4),
+                _RailActionTile(
+                  icon: Icons.inventory_2_rounded,
+                  label: 'Backup & PDF Export',
+                  accent: AppColors.mint,
+                  onTap: onOpenPortability,
                 ),
               ],
             ),
@@ -1110,10 +1151,12 @@ class _DesktopWorkspaceHeader extends StatelessWidget {
   const _DesktopWorkspaceHeader({
     required this.subjectCount,
     required this.onNewSubject,
+    required this.onOpenPortability,
   });
 
   final int subjectCount;
   final VoidCallback onNewSubject;
+  final VoidCallback onOpenPortability;
 
   @override
   Widget build(BuildContext context) {
@@ -1135,6 +1178,37 @@ class _DesktopWorkspaceHeader extends StatelessWidget {
             ],
           ),
         ),
+        SpringTactile(
+          onTap: onOpenPortability,
+          focusBorderRadius: AppTheme.pillRadius,
+          semanticLabel: 'Backup Vault & Export PDF',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.mint.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+              border: Border.all(
+                color: AppColors.mint.withValues(alpha: 0.35),
+              ),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.archive_rounded, size: 16, color: AppColors.mint),
+                SizedBox(width: 6),
+                Text(
+                  'Backup / PDF',
+                  style: TextStyle(
+                    color: AppColors.mint,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
         SpringTactile(
           onTap: onNewSubject,
           focusBorderRadius: AppTheme.pillRadius,
@@ -1566,12 +1640,14 @@ class _CompactVaultStrip extends StatelessWidget {
     required this.totalSlides,
     required this.overallPercent,
     required this.onOpenTimetable,
+    required this.onOpenPortability,
   });
 
   final int subjectCount;
   final int totalSlides;
   final int overallPercent;
   final VoidCallback onOpenTimetable;
+  final VoidCallback onOpenPortability;
 
   @override
   Widget build(BuildContext context) {
@@ -1598,6 +1674,27 @@ class _CompactVaultStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          SpringTactile(
+            onTap: onOpenPortability,
+            focusBorderRadius: AppTheme.pillRadius,
+            semanticLabel: 'Backup Vault & Export PDF',
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.mint.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+              ),
+              child: const Text(
+                'Backup',
+                style: TextStyle(
+                  color: AppColors.mint,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           SpringTactile(
             onTap: onOpenTimetable,
             focusBorderRadius: AppTheme.pillRadius,
