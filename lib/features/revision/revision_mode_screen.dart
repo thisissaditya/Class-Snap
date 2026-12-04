@@ -1,17 +1,16 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/database/models/slide_item.dart';
 import '../../core/database/models/subject.dart';
-import '../../core/storage/local_file_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_states.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
+import '../../core/widgets/vault_slide_image.dart';
 import '../dashboard/providers/subjects_provider.dart';
 import '../folder_detail/providers/slides_provider.dart';
 import '../slide_viewer/widgets/voice_note_bar.dart';
@@ -370,55 +369,15 @@ class _RevisionModeScreenState extends ConsumerState<RevisionModeScreen> {
   }
 
   Widget _buildSlideImage(SlideItem slide, Color accent) {
-    if (slide.imageRelPath.startsWith('blob:') ||
-        slide.imageRelPath.startsWith('http')) {
-      return Center(
-        child: Image.network(slide.imageRelPath, fit: BoxFit.contain),
-      );
-    }
-    if (slide.imageRelPath.startsWith('demo://')) {
-      return Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              accent.withValues(alpha: 0.22),
-              AppColors.darkSurfaceElevated,
-            ],
-          ),
-        ),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.slideshow_rounded, size: 64, color: accent),
-              const SizedBox(height: 12),
-              Text(
-                _revealHint
-                    ? slide.topicLabel
-                    : 'Recall topic from memory, then tap below!',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return FutureBuilder<File>(
-      future: LocalFileService.instance.resolveRelativeFile(slide.imageRelPath),
-      builder: (context, snap) {
-        final file = snap.data;
-        if (file == null || !file.existsSync()) {
-          return const Center(child: Icon(Icons.broken_image_outlined));
-        }
-        return Center(child: Image.file(file, fit: BoxFit.contain));
-      },
+    return Center(
+      child: VaultSlideImage(
+        relPath: slide.imageRelPath,
+        accent: accent,
+        fit: BoxFit.contain,
+        emptyLabel: _revealHint
+            ? slide.topicLabel
+            : 'Recall topic from memory, then tap below!',
+      ),
     );
   }
 }

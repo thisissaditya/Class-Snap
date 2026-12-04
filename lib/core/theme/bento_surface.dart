@@ -83,33 +83,27 @@ class BentoGlowCard extends StatelessWidget {
         curve: AppMotion.easeOutCubic,
         padding: padding,
         decoration: BoxDecoration(
+          color: baseSurface,
           borderRadius: BorderRadius.circular(borderRadius - 1),
-          gradient: isDark
-              ? RadialGradient(
-                  center: const Alignment(-0.82, -0.82),
-                  radius: 1.45,
-                  colors: [
+          gradient: RadialGradient(
+            center: const Alignment(-0.82, -0.82),
+            radius: 1.45,
+            colors: isDark
+                ? [
                     Color.alphaBlend(
                       accent.withValues(alpha: glowIntensity + boost),
                       AppColors.darkSurfaceElevated,
                     ),
                     baseSurface,
-                  ],
-                )
-              : LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
+                  ]
+                : [
                     Color.alphaBlend(
-                      accent.withValues(alpha: 0.08 + boost),
+                      accent.withValues(alpha: 0.11 + boost),
                       baseSurface,
                     ),
-                    Color.alphaBlend(
-                      accent.withValues(alpha: 0.03 + boost * 0.5),
-                      baseSurface,
-                    ),
+                    baseSurface,
                   ],
-                ),
+          ),
         ),
         child: child,
       ),

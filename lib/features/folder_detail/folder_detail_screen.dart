@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -7,13 +6,13 @@ import 'package:go_router/go_router.dart';
 import '../../core/database/models/note_item.dart';
 import '../../core/database/models/slide_item.dart';
 import '../../core/database/models/subject.dart';
-import '../../core/storage/local_file_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_states.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
+import '../../core/widgets/vault_slide_image.dart';
 import '../assistant/providers/assistant_provider.dart';
 import '../dashboard/providers/subjects_provider.dart';
 import '../dashboard/widgets/bento_subject_card.dart';
@@ -905,68 +904,12 @@ class _SlideThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.lightCanvas;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
-
-    if (relPath.startsWith('blob:') || relPath.startsWith('http')) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          relPath,
-          width: width,
-          height: height,
-          fit: BoxFit.cover,
-        ),
-      );
-    }
-    if (relPath.startsWith('demo://')) {
-      return Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              accent.withValues(alpha: 0.24),
-              surface,
-            ],
-          ),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: border),
-        ),
-        child: Icon(
-          Icons.slideshow_rounded,
-          size: 22,
-          color: accent,
-        ),
-      );
-    }
-    return FutureBuilder<File>(
-      future: LocalFileService.instance.resolveRelativeFile(relPath),
-      builder: (context, snapshot) {
-        final file = snapshot.data;
-        if (file == null || !file.existsSync()) {
-          return Container(
-            width: width,
-            height: height,
-            color: surface,
-            child: Icon(
-              Icons.image_outlined,
-              color: muted,
-            ),
-          );
-        }
-        return Image.file(
-          file,
-          width: width,
-          height: height,
-          fit: BoxFit.cover,
-        );
-      },
+    return VaultSlideImage(
+      relPath: relPath,
+      accent: accent,
+      width: width,
+      height: height,
+      borderRadius: BorderRadius.circular(10),
     );
   }
 }

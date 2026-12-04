@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,51 +15,46 @@ final slidesBySubjectProvider = AsyncNotifierProvider.family<
 );
 
 class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> {
-  final List<SlideItem> _webPreviewSlides = [];
+  final List<SlideItem> _webSlides = [];
+  int _nextWebSlideId = 1;
 
   @override
   Future<List<SlideItem>> build(int arg) async {
     if (kIsWeb) {
-      if (_webPreviewSlides.isEmpty) {
-        _webPreviewSlides.addAll([
-          SlideItem(
-            id: 1,
-            subjectId: arg,
-            topicLabel: 'Deadlock Prevention & Banker\'s Algorithm',
-            imageRelPath: 'demo://slide_1',
-            sortOrder: 0,
-            revisionStatus: RevisionStatus.mastered,
-            noteText: 'Prof said numerical is guaranteed in mid-sem.',
-            capturedAt: 1,
-          ),
-          SlideItem(
-            id: 2,
-            subjectId: arg,
-            topicLabel: 'Virtual Memory & Page Replacement',
-            imageRelPath: 'demo://slide_2',
-            sortOrder: 1,
-            revisionStatus: RevisionStatus.reviseAgain,
-            capturedAt: 2,
-          ),
-          SlideItem(
-            id: 3,
-            subjectId: arg,
-            topicLabel: 'CPU Scheduling (MLFQ)',
-            imageRelPath: 'demo://slide_3',
-            sortOrder: 2,
-            revisionStatus: RevisionStatus.pending,
-            capturedAt: 3,
-          ),
-        ]);
-      }
-      return List<SlideItem>.from(_webPreviewSlides);
+      return List<SlideItem>.from(_webSlides);
     }
     return DbHelper.instance.getSlidesForSubject(arg);
   }
 
+  void _syncWebStats() {
+    if (!kIsWeb) return;
+    final mastered = _webSlides
+        .where((s) => s.revisionStatus == RevisionStatus.mastered)
+        .length;
+    ref.read(subjectsProvider.notifier).updateWebSlideStats(
+          arg,
+          slideCount: _webSlides.length,
+          masteredCount: mastered,
+        );
+  }
+
+  void replaceWebSlides(List<SlideItem> next) {
+    _webSlides
+      ..clear()
+      ..addAll(next);
+    var maxId = 0;
+    for (final s in _webSlides) {
+      if ((s.id ?? 0) > maxId) maxId = s.id!;
+    }
+    _nextWebSlideId = maxId + 1;
+    state = AsyncData(List<SlideItem>.from(_webSlides));
+    _syncWebStats();
+  }
+
   Future<void> refresh() async {
     if (kIsWeb) {
-      state = AsyncData(List<SlideItem>.from(_webPreviewSlides));
+      state = AsyncData(List<SlideItem>.from(_webSlides));
+      _syncWebStats();
       return;
     }
     state = AsyncData(await DbHelper.instance.getSlidesForSubject(arg));
@@ -87,6 +83,46 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
     return inserted;
   }
 
+  /// Stores a Web session slide image (`blob:` or `data:image/` URI).
+  Future<SlideItem> addWebSlide({
+    required String imageUrl,
+    String topicLabel = '',
+  }) async {
+    final nextOrder = _webSlides.length;
+    final inserted = SlideItem(
+      id: _nextWebSlideId++,
+      subjectId: arg,
+      topicLabel:
+          topicLabel.isEmpty ? 'Slide ${nextOrder + 1}' : topicLabel.trim(),
+      imageRelPath: imageUrl,
+      sortOrder: nextOrder,
+      capturedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _webSlides.add(inserted);
+    await refresh();
+    return inserted;
+  }
+
+  /// Imports image bytes directly on Web as a `data:image/...;base64,...` URI.
+  Future<SlideItem> addWebImageBytes(
+    Uint8List bytes, {
+    String? fileName,
+    String topicLabel = '',
+  }) async {
+    final ext = (fileName?.split('.').last ?? 'png').toLowerCase();
+    final mime = switch (ext) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      _ => 'image/jpeg',
+    };
+    final dataUri = 'data:$mime;base64,${base64Encode(bytes)}';
+    final cleanLabel = topicLabel.isNotEmpty
+        ? topicLabel
+        : (fileName ?? '').replaceAll(RegExp(r'\.[^.]+$'), '');
+    return addWebSlide(imageUrl: dataUri, topicLabel: cleanLabel);
+  }
+
   /// Optimistically reorders slides in memory and persists via atomic SQLite batch.
   Future<void> reorder(int oldIndex, int newIndex) async {
     final current = List<SlideItem>.from(state.valueOrNull ?? []);
@@ -103,7 +139,7 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
 
     state = AsyncData(reindexed);
     if (kIsWeb) {
-      _webPreviewSlides
+      _webSlides
         ..clear()
         ..addAll(reindexed);
       return;
@@ -113,10 +149,10 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
 
   Future<void> updateTopicLabel(SlideItem slide, String topicLabel) async {
     if (kIsWeb) {
-      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      final idx = _webSlides.indexWhere((s) => s.id == slide.id);
       if (idx != -1) {
-        _webPreviewSlides[idx] =
-            _webPreviewSlides[idx].copyWith(topicLabel: topicLabel.trim());
+        _webSlides[idx] =
+            _webSlides[idx].copyWith(topicLabel: topicLabel.trim());
       }
       await refresh();
       return;
@@ -127,10 +163,9 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
 
   Future<void> updateNoteText(SlideItem slide, String noteText) async {
     if (kIsWeb) {
-      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      final idx = _webSlides.indexWhere((s) => s.id == slide.id);
       if (idx != -1) {
-        _webPreviewSlides[idx] =
-            _webPreviewSlides[idx].copyWith(noteText: noteText.trim());
+        _webSlides[idx] = _webSlides[idx].copyWith(noteText: noteText.trim());
       }
       await refresh();
       return;
@@ -139,37 +174,18 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
     await refresh();
   }
 
-  Future<SlideItem> addDemoSlide({
-    String topicLabel = '',
-    String? imageUrl,
-  }) async {
-    final nextOrder = _webPreviewSlides.length;
-    final inserted = SlideItem(
-      id: DateTime.now().millisecondsSinceEpoch,
-      subjectId: arg,
-      topicLabel:
-          topicLabel.isEmpty ? 'Captured Slide ${nextOrder + 1}' : topicLabel,
-      imageRelPath: imageUrl ?? 'demo://slide_${nextOrder + 1}',
-      sortOrder: nextOrder,
-      capturedAt: DateTime.now().millisecondsSinceEpoch,
-    );
-    _webPreviewSlides.add(inserted);
-    await refresh();
-    return inserted;
-  }
-
   Future<void> attachAudioMemo(SlideItem slide, String audioRelPath) async {
-    if (slide.audioRelPath != null &&
+    if (!kIsWeb &&
+        slide.audioRelPath != null &&
         slide.audioRelPath != audioRelPath &&
         !slide.audioRelPath!.startsWith('demo://')) {
       await LocalFileService.instance.deleteRelativeFile(slide.audioRelPath);
     }
 
     if (kIsWeb) {
-      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      final idx = _webSlides.indexWhere((s) => s.id == slide.id);
       if (idx != -1) {
-        _webPreviewSlides[idx] =
-            _webPreviewSlides[idx].copyWith(audioRelPath: audioRelPath);
+        _webSlides[idx] = _webSlides[idx].copyWith(audioRelPath: audioRelPath);
       }
       await refresh();
       return;
@@ -179,16 +195,17 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
   }
 
   Future<void> removeAudioMemo(SlideItem slide) async {
-    if (slide.audioRelPath != null &&
-        !slide.audioRelPath!.startsWith('demo://')) {
+    if (!kIsWeb &&
+        slide.audioRelPath != null &&
+        !slide.audioRelPath!.startsWith('demo://') &&
+        !slide.audioRelPath!.startsWith('blob:')) {
       await LocalFileService.instance.deleteRelativeFile(slide.audioRelPath);
     }
 
     if (kIsWeb) {
-      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      final idx = _webSlides.indexWhere((s) => s.id == slide.id);
       if (idx != -1) {
-        _webPreviewSlides[idx] =
-            _webPreviewSlides[idx].copyWith(clearAudio: true);
+        _webSlides[idx] = _webSlides[idx].copyWith(clearAudio: true);
       }
       await refresh();
       return;
@@ -199,10 +216,9 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
 
   Future<void> setRevisionStatus(SlideItem slide, RevisionStatus status) async {
     if (kIsWeb) {
-      final idx = _webPreviewSlides.indexWhere((s) => s.id == slide.id);
+      final idx = _webSlides.indexWhere((s) => s.id == slide.id);
       if (idx != -1) {
-        _webPreviewSlides[idx] =
-            _webPreviewSlides[idx].copyWith(revisionStatus: status);
+        _webSlides[idx] = _webSlides[idx].copyWith(revisionStatus: status);
       }
       await refresh();
       return;
@@ -215,7 +231,7 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
   Future<void> deleteSlide(SlideItem slide) async {
     if (slide.id == null) return;
     if (kIsWeb) {
-      _webPreviewSlides.removeWhere((s) => s.id == slide.id);
+      _webSlides.removeWhere((s) => s.id == slide.id);
       await refresh();
       return;
     }

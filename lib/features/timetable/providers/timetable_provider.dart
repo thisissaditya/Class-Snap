@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/db_helper.dart';
 import '../../../core/database/models/timetable_slot.dart';
 
-/// Reactive weekly timetable slots (SQLite on mobile, realistic schedule on Web).
+/// Reactive weekly timetable slots (SQLite on mobile, session memory on Web).
 final timetableProvider =
     AsyncNotifierProvider<TimetableNotifier, List<TimetableSlot>>(
   TimetableNotifier.new,
@@ -26,51 +26,21 @@ class TimetableNotifier extends AsyncNotifier<List<TimetableSlot>> {
   @override
   Future<List<TimetableSlot>> build() async {
     if (kIsWeb) {
-      if (_webSlots.isEmpty) {
-        _seedWebTimetable();
-      }
       return List<TimetableSlot>.from(_webSlots);
     }
     return DbHelper.instance.getTimetableSlots();
   }
 
-  void _seedWebTimetable() {
-    final now = DateTime.now();
-    final currentMins = now.hour * 60 + now.minute;
-    final start = (currentMins - 15).clamp(8 * 60, 20 * 60);
-    final end = (start + 60).clamp(start + 30, 22 * 60);
-
-    _webSlots.addAll([
-      // Live class slot matching current demo preview time so Auto-Matcher works out-of-the-box
-      TimetableSlot(
-        id: _nextWebId++,
-        subjectId: 1,
-        dayOfWeek: now.weekday,
-        startMinutes: start,
-        endMinutes: end,
-      ),
-      TimetableSlot(
-        id: _nextWebId++,
-        subjectId: 2,
-        dayOfWeek: now.weekday,
-        startMinutes: 14 * 60,
-        endMinutes: 15 * 60,
-      ),
-      TimetableSlot(
-        id: _nextWebId++,
-        subjectId: 3,
-        dayOfWeek: ((now.weekday) % 7) + 1,
-        startMinutes: 10 * 60,
-        endMinutes: 11 * 60,
-      ),
-      TimetableSlot(
-        id: _nextWebId++,
-        subjectId: 4,
-        dayOfWeek: ((now.weekday + 1) % 7) + 1,
-        startMinutes: 11 * 60,
-        endMinutes: 12 * 60,
-      ),
-    ]);
+  void replaceWebSlots(List<TimetableSlot> next) {
+    _webSlots
+      ..clear()
+      ..addAll(next);
+    var maxId = 0;
+    for (final slot in _webSlots) {
+      if ((slot.id ?? 0) > maxId) maxId = slot.id!;
+    }
+    _nextWebId = maxId + 1;
+    state = AsyncData(List<TimetableSlot>.from(_webSlots));
   }
 
   Future<void> addSlot({

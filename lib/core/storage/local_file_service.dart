@@ -62,8 +62,8 @@ class LocalFileService {
     }
 
     final fileName = 'slide_${_uuid.v4()}.jpg';
-    final relPath = p.join(relDir, fileName);
-    final destFile = File(p.join(vault.path, relPath));
+    final relPath = p.posix.join('subjects', 'sub_$subjectId', 'slides', fileName);
+    final destFile = File(p.join(vault.path, 'subjects', 'sub_$subjectId', 'slides', fileName));
     await sourceFile.copy(destFile.path);
     return relPath;
   }
@@ -81,8 +81,8 @@ class LocalFileService {
     }
 
     final fileName = 'memo_${_uuid.v4()}.m4a';
-    final relPath = p.join(relDir, fileName);
-    final absPath = p.join(vault.path, relPath);
+    final relPath = p.posix.join('subjects', 'sub_$subjectId', 'audio', fileName);
+    final absPath = p.join(vault.path, 'subjects', 'sub_$subjectId', 'audio', fileName);
     return (relPath: relPath, absPath: absPath);
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:record/record.dart';
 import '../../../core/database/models/slide_item.dart';
+import '../../../core/media/voice_audio_service.dart';
 import '../../../core/storage/local_file_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_motion.dart';
@@ -44,6 +45,7 @@ class _VoiceNoteBarState extends State<VoiceNoteBar> {
   Duration _playPosition = Duration.zero;
   Duration _playTotal = Duration.zero;
   String? _pendingRelPath;
+  String? _loadedSource;
   Timer? _recordTimer;
   StreamSubscription<PlayerState>? _playerSub;
   StreamSubscription<Duration>? _posSub;
@@ -74,8 +76,14 @@ class _VoiceNoteBarState extends State<VoiceNoteBar> {
   @override
   void didUpdateWidget(covariant VoiceNoteBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.slide.id != widget.slide.id && _isPlaying) {
-      _player.stop();
+    if (oldWidget.slide.id != widget.slide.id ||
+        oldWidget.slide.audioRelPath != widget.slide.audioRelPath) {
+      _loadedSource = null;
+      _playPosition = Duration.zero;
+      _playTotal = Duration.zero;
+      if (_isPlaying) {
+        _player.stop();
+      }
     }
   }
 
@@ -94,39 +102,21 @@ class _VoiceNoteBarState extends State<VoiceNoteBar> {
     HapticFeedback.mediumImpact();
     if (_isPlaying) await _player.stop();
 
-    if (kIsWeb) {
-      _pendingRelPath = 'demo://memo_${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      _pendingRelPath = await VoiceAudioService.startRecording(
+        _recorder,
+        subjectId: widget.slide.subjectId,
+      );
       _beginRecordTimer();
-      return;
-    }
-
-    final hasPerm = await _recorder.hasPermission();
-    if (!hasPerm) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Microphone permission is required for voice notes.'),
+        SnackBar(
+          content: Text('$e'),
           behavior: SnackBarBehavior.floating,
         ),
       );
-      return;
     }
-
-    final target = await LocalFileService.instance.createAudioMemoTarget(
-      widget.slide.subjectId,
-    );
-    _pendingRelPath = target.relPath;
-
-    await _recorder.start(
-      const RecordConfig(
-        encoder: AudioEncoder.aacLc,
-        bitRate: 64000,
-        sampleRate: 44100,
-      ),
-      path: target.absPath,
-    );
-
-    _beginRecordTimer();
   }
 
   void _beginRecordTimer() {
@@ -152,11 +142,24 @@ class _VoiceNoteBarState extends State<VoiceNoteBar> {
     _recordTimer?.cancel();
     HapticFeedback.selectionClick();
 
-    if (!kIsWeb) {
-      await _recorder.stop();
+    String? relPath;
+    try {
+      relPath = await VoiceAudioService.stopRecording(
+        _recorder,
+        pendingNativeRelPath: _pendingRelPath,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not finalize recording: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
 
-    final relPath = _pendingRelPath;
+    _loadedSource = null;
     setState(() {
       _isRecording = false;
       if (_playTotal == Duration.zero) {
@@ -166,8 +169,15 @@ class _VoiceNoteBarState extends State<VoiceNoteBar> {
       }
     });
 
-    if (relPath != null) {
+    if (relPath != null && relPath.isNotEmpty) {
       widget.onAttached(relPath);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Voice recording was empty — please try speaking closer to the mic.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
 
     if (hitLimit && mounted) {
@@ -185,18 +195,70 @@ class _VoiceNoteBarState extends State<VoiceNoteBar> {
     if (audioRel == null || audioRel.isEmpty) return;
     HapticFeedback.selectionClick();
 
-    if (kIsWeb || audioRel.startsWith('demo://')) {
-      setState(() => _isPlaying = !_isPlaying);
+    if (_isPlaying) {
+      await _player.pause();
       return;
     }
 
-    if (_isPlaying) {
-      await _player.pause();
-    } else {
-      final file = await LocalFileService.instance.resolveRelativeFile(audioRel);
-      if (!await file.exists()) return;
-      await _player.setFilePath(file.path);
-      await _player.play();
+    try {
+      if (audioRel.startsWith('demo://')) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No audio data recorded for this legacy slide.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      if (kIsWeb ||
+          audioRel.startsWith('blob:') ||
+          audioRel.startsWith('http') ||
+          audioRel.startsWith('data:audio/')) {
+        if (_loadedSource != audioRel) {
+          await _player.setUrl(audioRel);
+          _loadedSource = audioRel;
+        }
+      } else {
+        final file =
+            await LocalFileService.instance.resolveRelativeFile(audioRel);
+        if (!await file.exists() || await file.length() == 0) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Voice note audio file is missing or empty.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+        if (_loadedSource != audioRel) {
+          await _player.setFilePath(file.path);
+          _loadedSource = audioRel;
+        }
+      }
+
+      await _player.setVolume(1.0);
+      unawaited(
+        _player.play().catchError((Object err) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Playback error: $err'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to play voice note: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 

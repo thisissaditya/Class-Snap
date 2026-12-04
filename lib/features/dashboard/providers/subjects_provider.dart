@@ -20,51 +20,15 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
   final _db = DbHelper.instance;
   final _files = LocalFileService.instance;
 
-  final List<Subject> _webPreviewSubjects = [
-    const Subject(
-      id: 1,
-      name: 'Operating Systems',
-      colorHex: '#6366F1',
-      iconKey: 'code',
-      createdAt: 1,
-      slideCount: 24,
-      masteredCount: 17,
-    ),
-    const Subject(
-      id: 2,
-      name: 'DBMS',
-      colorHex: '#10B981',
-      iconKey: 'db',
-      createdAt: 2,
-      slideCount: 18,
-      masteredCount: 12,
-    ),
-    const Subject(
-      id: 3,
-      name: 'Computer Networks',
-      colorHex: '#06B6D4',
-      iconKey: 'network',
-      createdAt: 3,
-      slideCount: 15,
-      masteredCount: 6,
-    ),
-    const Subject(
-      id: 4,
-      name: 'Discrete Math',
-      colorHex: '#F59E0B',
-      iconKey: 'math',
-      createdAt: 4,
-      slideCount: 11,
-      masteredCount: 9,
-    ),
-  ];
+  final List<Subject> _webSubjects = [];
+  int _nextWebSubjectId = 1;
 
   @override
   Future<List<Subject>> build() async {
     final subjects = kIsWeb
-        ? List<Subject>.from(_webPreviewSubjects)
+        ? List<Subject>.from(_webSubjects)
         : await _db.getSubjectsWithStats();
-    // Auto-select Timetable matched subject if active, else first subject
+
     if (subjects.isNotEmpty && ref.read(selectedSubjectIdProvider) == null) {
       final matchedSlot = ref.read(activeTimetableMatchProvider);
       final matchedValid = matchedSlot != null &&
@@ -83,11 +47,40 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
 
   Future<void> refresh() async {
     if (kIsWeb) {
-      state = AsyncData(List<Subject>.from(_webPreviewSubjects));
+      state = AsyncData(List<Subject>.from(_webSubjects));
       return;
     }
     state = const AsyncLoading();
     state = AsyncData(await _db.getSubjectsWithStats());
+  }
+
+  void updateWebSlideStats(
+    int subjectId, {
+    required int slideCount,
+    required int masteredCount,
+  }) {
+    if (!kIsWeb) return;
+    final idx = _webSubjects.indexWhere((s) => s.id == subjectId);
+    if (idx == -1) return;
+    _webSubjects[idx] = _webSubjects[idx].copyWith(
+      slideCount: slideCount,
+      masteredCount: masteredCount,
+    );
+    state = AsyncData(List<Subject>.from(_webSubjects));
+  }
+
+  void replaceWebSubjects(List<Subject> next) {
+    _webSubjects
+      ..clear()
+      ..addAll(next);
+    var maxId = 0;
+    for (final s in _webSubjects) {
+      if ((s.id ?? 0) > maxId) maxId = s.id!;
+    }
+    _nextWebSubjectId = maxId + 1;
+    state = AsyncData(List<Subject>.from(_webSubjects));
+    ref.read(selectedSubjectIdProvider.notifier).state =
+        _webSubjects.isNotEmpty ? _webSubjects.first.id : null;
   }
 
   Future<Subject> createSubject({
@@ -97,13 +90,13 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
   }) async {
     if (kIsWeb) {
       final created = Subject(
-        id: _webPreviewSubjects.length + 1,
+        id: _nextWebSubjectId++,
         name: name.trim(),
         colorHex: colorHex,
         iconKey: iconKey,
         createdAt: DateTime.now().millisecondsSinceEpoch,
       );
-      _webPreviewSubjects.add(created);
+      _webSubjects.add(created);
       ref.read(selectedSubjectIdProvider.notifier).state = created.id;
       await refresh();
       return created;
@@ -125,10 +118,9 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
     final trimmed = newName.trim();
     if (trimmed.isEmpty) return;
     if (kIsWeb) {
-      final idx = _webPreviewSubjects.indexWhere((s) => s.id == subject.id);
+      final idx = _webSubjects.indexWhere((s) => s.id == subject.id);
       if (idx != -1) {
-        _webPreviewSubjects[idx] =
-            _webPreviewSubjects[idx].copyWith(name: trimmed);
+        _webSubjects[idx] = _webSubjects[idx].copyWith(name: trimmed);
       }
       await refresh();
       return;
@@ -139,12 +131,10 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
 
   Future<void> deleteSubject(int subjectId) async {
     if (kIsWeb) {
-      _webPreviewSubjects.removeWhere((s) => s.id == subjectId);
+      _webSubjects.removeWhere((s) => s.id == subjectId);
       if (ref.read(selectedSubjectIdProvider) == subjectId) {
         ref.read(selectedSubjectIdProvider.notifier).state =
-            _webPreviewSubjects.isNotEmpty
-                ? _webPreviewSubjects.first.id
-                : null;
+            _webSubjects.isNotEmpty ? _webSubjects.first.id : null;
       }
       await refresh();
       return;

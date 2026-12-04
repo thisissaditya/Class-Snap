@@ -4,12 +4,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/models/note_item.dart';
+import '../../../core/database/models/slide_item.dart';
 import '../../../core/database/models/subject.dart';
+import '../../../core/database/models/timetable_slot.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/updates/app_update_service.dart';
+import '../../../core/updates/app_update_sheet.dart';
 import '../../assistant/providers/assistant_provider.dart';
+import '../../assistant/services/rag_engine.dart';
 import '../../dashboard/providers/subjects_provider.dart';
 import '../../folder_detail/providers/slides_provider.dart';
 import '../../timetable/providers/timetable_provider.dart';
@@ -72,6 +77,10 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
     final subjectRows = <Map<String, dynamic>>[];
     final slideRows = <Map<String, dynamic>>[];
     final noteRows = <Map<String, dynamic>>[];
+    final chunkRows = <Map<String, dynamic>>[];
+    final chatRows = <Map<String, dynamic>>[];
+    var nextChunkId = 1;
+    var nextChatId = 1;
 
     for (final s in subjects) {
       if (s.id == null) continue;
@@ -86,7 +95,29 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
       final notes = await ref.read(notesBySubjectProvider(s.id!).future);
       for (final note in notes) {
         if (note.id == null) continue;
-        noteRows.add(note.toMap().map((k, v) => MapEntry(k, v)));
+        noteRows.add(<String, dynamic>{
+          'id': note.id,
+          ...note.toMap(),
+        });
+        final parts = RagEngine.chunkText(note.content);
+        for (var idx = 0; idx < parts.length; idx++) {
+          chunkRows.add(<String, dynamic>{
+            'id': nextChunkId++,
+            'note_id': note.id,
+            'subject_id': s.id,
+            'chunk_index': idx,
+            'page_number': 1,
+            'content': parts[idx],
+          });
+        }
+      }
+
+      final chats = await ref.read(chatHistoryProvider(s.id!).future);
+      for (final msg in chats) {
+        chatRows.add(<String, dynamic>{
+          'id': msg.id ?? nextChatId++,
+          ...msg.toMap(),
+        });
       }
     }
 
@@ -103,9 +134,100 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
       'timetable': timetableRows,
       'slides': slideRows,
       'notes': noteRows,
-      'note_chunks': const <Map<String, dynamic>>[],
-      'chat_messages': const <Map<String, dynamic>>[],
+      'note_chunks': chunkRows,
+      'chat_messages': chatRows,
     };
+  }
+
+  Future<void> _applyWebRestorePackage(DecodedBackupPackage package) async {
+    final rawSubjects = package.database['subjects'] ?? const [];
+    final rawSlides = package.database['slides'] ?? const [];
+    final rawNotes = package.database['notes'] ?? const [];
+    final rawChunks = package.database['note_chunks'] ?? const [];
+    final rawChats = package.database['chat_messages'] ?? const [];
+    final rawTimetable = package.database['timetable'] ?? const [];
+
+    final slidesBySubject = <int, List<SlideItem>>{};
+    for (final row in rawSlides) {
+      final slide = SlideItem.fromMap(row);
+      slidesBySubject.putIfAbsent(slide.subjectId, () => []).add(slide);
+    }
+
+    final noteTitles = <int, String>{};
+    final noteSourceTypes = <int, NoteSourceType>{};
+    final notesBySubject = <int, List<NoteItem>>{};
+    for (final row in rawNotes) {
+      final note = NoteItem.fromMap(row);
+      if (note.id != null) {
+        noteTitles[note.id!] = note.title;
+        noteSourceTypes[note.id!] = note.sourceType;
+      }
+      notesBySubject.putIfAbsent(note.subjectId, () => []).add(note);
+    }
+
+    final chunksBySubject = <int, List<NoteChunk>>{};
+    for (final row in rawChunks) {
+      final enriched = Map<String, Object?>.from(row);
+      final noteId = row['note_id'] as int;
+      enriched['note_title'] = noteTitles[noteId] ?? 'Course Note';
+      enriched['source_type'] =
+          (noteSourceTypes[noteId] ?? NoteSourceType.text).code;
+      final chunk = NoteChunk.fromMap(enriched);
+      chunksBySubject.putIfAbsent(chunk.subjectId, () => []).add(chunk);
+    }
+
+    final chatsBySubject = <int, List<ChatMessage>>{};
+    for (final row in rawChats) {
+      final msg = ChatMessage.fromMap(row);
+      chatsBySubject.putIfAbsent(msg.subjectId, () => []).add(msg);
+    }
+
+    final subjects = rawSubjects.map((row) {
+      final base = Subject.fromMap(row);
+      final subSlides = slidesBySubject[base.id] ?? const <SlideItem>[];
+      final mastered = subSlides
+          .where((s) => s.revisionStatus == RevisionStatus.mastered)
+          .length;
+      return base.copyWith(
+        slideCount: subSlides.length,
+        masteredCount: mastered,
+      );
+    }).toList();
+
+    final slots = rawTimetable.map(TimetableSlot.fromMap).toList();
+
+    ref.read(subjectsProvider.notifier).replaceWebSubjects(subjects);
+    ref.read(timetableProvider.notifier).replaceWebSlots(slots);
+
+    for (final sub in subjects) {
+      final sid = sub.id;
+      if (sid == null) continue;
+      final subSlides = slidesBySubject[sid] ?? const <SlideItem>[];
+      final subNotes = notesBySubject[sid] ?? const <NoteItem>[];
+      var subChunks = chunksBySubject[sid] ?? const <NoteChunk>[];
+      if (subChunks.isEmpty && subNotes.isNotEmpty) {
+        subChunks = [
+          for (final note in subNotes)
+            for (final entry in RagEngine.chunkText(note.content).asMap().entries)
+              NoteChunk(
+                id: (note.id ?? 0) * 100 + entry.key + 1,
+                noteId: note.id ?? 0,
+                subjectId: sid,
+                noteTitle: note.title,
+                sourceType: note.sourceType,
+                chunkIndex: entry.key,
+                content: entry.value,
+              ),
+        ];
+      }
+      ref.read(slidesBySubjectProvider(sid).notifier).replaceWebSlides(subSlides);
+      ref
+          .read(notesBySubjectProvider(sid).notifier)
+          .replaceWebNotesAndChunks(subNotes, subChunks);
+      ref
+          .read(chatHistoryProvider(sid).notifier)
+          .replaceWebMessages(chatsBySubject[sid] ?? const []);
+    }
   }
 
   Future<void> _exportSubjectPdf(Subject? subject) async {
@@ -233,7 +355,9 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
     HapticFeedback.mediumImpact();
 
     try {
-      final package = await ZipBackupService.pickAndRestoreVaultZip();
+      final package = await ZipBackupService.pickAndRestoreVaultZip(
+        onWebPreviewRestore: kIsWeb ? _applyWebRestorePackage : null,
+      );
       if (!mounted) return;
       if (package == null) {
         setState(() {
@@ -254,9 +378,8 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
       setState(() {
         _busy = _BusyAction.none;
         _statusIsError = false;
-        _statusMessage = kIsWeb
-            ? 'Verified ZIP (${package.subjectCount} subjects · ${package.slideCount} slides · ${package.noteCount} notes). Full disk restore activates on Android.'
-            : 'Restored ${package.subjectCount} subjects, ${package.slideCount} slides, ${package.noteCount} notes (${package.vaultFileCount} files).';
+        _statusMessage =
+            'Restored ${package.subjectCount} subjects, ${package.slideCount} slides, ${package.noteCount} notes (${package.vaultFileCount} files).';
       });
     } catch (e) {
       if (!mounted) return;
@@ -511,6 +634,51 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 12),
+
+            // Card 3: App Version & GitHub Releases Update Checker
+            InkWell(
+              borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+              onTap: _busy == _BusyAction.none
+                  ? () => AppUpdateSheet.show(context)
+                  : null,
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(
+                  color: elev,
+                  borderRadius:
+                      BorderRadius.circular(AppTheme.innerTileRadius),
+                  border: Border.all(color: border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.system_update_rounded,
+                      size: 18,
+                      color: AppColors.cyan,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Check App Updates (v${AppUpdateService.currentVersion})',
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(color: primary),
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: muted,
+                    ),
+                  ],
+                ),
+              ),
             ),
 
             if (_statusMessage != null) ...[

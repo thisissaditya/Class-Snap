@@ -7,6 +7,9 @@
     <!-- Microphone for 5-min study voice notes -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
+    <!-- Optional: Opt-in BYOK AI queries and GitHub Release update checks (zero telemetry) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <!-- Write to app-private external storage (API < 29 fallback) -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
@@ -54,6 +57,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

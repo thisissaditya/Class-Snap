@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -6,6 +7,8 @@ import 'package:class_snap/core/database/models/note_item.dart';
 import 'package:class_snap/core/database/models/slide_item.dart';
 import 'package:class_snap/core/database/models/subject.dart';
 import 'package:class_snap/core/database/models/timetable_slot.dart';
+import 'package:class_snap/core/updates/app_update_service.dart';
+import 'package:class_snap/core/updates/app_update_sheet.dart';
 import 'package:class_snap/features/assistant/providers/assistant_provider.dart';
 import 'package:class_snap/features/assistant/services/pdf_parser_service.dart';
 import 'package:class_snap/features/camera/camera_screen.dart';
@@ -20,6 +23,13 @@ import 'package:class_snap/features/timetable/providers/timetable_provider.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class _EmptySubjectsNotifier extends SubjectsNotifier {
+  @override
+  Future<List<Subject>> build() async => const [];
+}
 
 class _TestSubjectsNotifier extends SubjectsNotifier {
   @override
@@ -343,6 +353,121 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('exports and restores Web blob: and data: media URIs cleanly', () {
+      final webDb = sampleDb();
+      webDb['slides'][0]['image_rel_path'] =
+          'blob:http://localhost:8080/e4e55ab8-79f2-4228-bd9f-e4b59998bd';
+      webDb['slides'][0]['audio_rel_path'] =
+          'blob:https://localhost:8443/7c1a9f10-memo';
+
+      final zipBytes = ZipBackupService.buildBackupZipBytes(
+        databaseMap: webDb,
+      );
+      final decoded = ZipBackupService.decodeAndValidateBackupZip(zipBytes);
+      expect(
+        decoded.database['slides']!.first['image_rel_path'],
+        'blob:http://localhost:8080/e4e55ab8-79f2-4228-bd9f-e4b59998bd',
+      );
+      expect(
+        decoded.database['slides']!.first['audio_rel_path'],
+        'blob:https://localhost:8443/7c1a9f10-memo',
+      );
+    });
+
+    test('gives friendly error when unrelated non-backup ZIP is selected', () {
+      final unrelatedArchive = Archive()
+        ..addFile(ArchiveFile.string('OtherPack/readme.txt', 'hello'));
+      expect(
+        () => ZipBackupService.decodeAndValidateBackupZip(
+          _zipFromArchive(unrelatedArchive),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('Not a valid Class Snap backup'),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('AppUpdateService', () {
+    test('compares semver strings and enforces GitHub URL allowlist', () {
+      expect(AppUpdateService.compareSemver('v1.0.1', '1.0.0'), 1);
+      expect(AppUpdateService.compareSemver('1.10.0', '1.2.0'), 1);
+      expect(AppUpdateService.compareSemver('1.0.0', '1.0.0'), 0);
+      expect(AppUpdateService.compareSemver('0.9.9', '1.0.0'), -1);
+
+      expect(
+        AppUpdateService.isAllowedReleaseUri(
+          Uri.parse(
+            'https://github.com/thisissaditya/Class-Snap/releases/download/v1.0.1/Class-Snap.apk',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isAllowedReleaseUri(
+          Uri.parse('https://evil.example.com/Class-Snap.apk'),
+        ),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isAllowedReleaseUri(
+          Uri.parse('http://github.com/thisissaditya/Class-Snap/releases'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('handles newer releases, metadata gates, 404, and offline errors safely',
+        () async {
+      final requiredClient = MockClient((_) async {
+        return http.Response(
+          jsonEncode({
+            'tag_name': 'v1.2.0',
+            'name': 'Class Snap v1.2.0',
+            'html_url':
+                'https://github.com/thisissaditya/Class-Snap/releases/tag/v1.2.0',
+            'body':
+                'Added new export tools.\n<!-- class_snap_meta:{"min_version":"1.2.0","required":true,"billing_available":true} -->',
+            'assets': [
+              {
+                'name': 'Class-Snap-v1.2.0.apk',
+                'browser_download_url':
+                    'https://github.com/thisissaditya/Class-Snap/releases/download/v1.2.0/Class-Snap-v1.2.0.apk',
+              },
+            ],
+          }),
+          200,
+        );
+      });
+
+      final requiredRes = await AppUpdateService.instance.checkForUpdates(
+        client: requiredClient,
+      );
+      expect(requiredRes.status, UpdateCheckStatus.updateRequired);
+      expect(requiredRes.release?.billingAvailable, isTrue);
+      expect(
+        requiredRes.release?.apkDownloadUri.toString(),
+        contains('Class-Snap-v1.2.0.apk'),
+      );
+
+      final notFoundClient = MockClient((_) async => http.Response('{}', 404));
+      final notFoundRes = await AppUpdateService.instance.checkForUpdates(
+        client: notFoundClient,
+      );
+      expect(notFoundRes.status, UpdateCheckStatus.noPublishedRelease);
+
+      final offlineClient =
+          MockClient((_) async => throw const SocketException('Offline'));
+      final offlineRes = await AppUpdateService.instance.checkForUpdates(
+        client: offlineClient,
+      );
+      expect(offlineRes.status, UpdateCheckStatus.offlineOrUnavailable);
+    });
   });
 
   group('Phase 3 Widget Smoke Tests', () {
@@ -458,10 +583,59 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(find.text('Backup'), findsOneWidget);
+      expect(find.text('Offline vault · On-device RAG'), findsNothing);
       await tester.tap(find.text('Backup'));
       await tester.pumpAndSettle();
 
       expect(find.text('Portability & Offline Backup'), findsOneWidget);
+      expect(find.textContaining('Check App Updates'), findsOneWidget);
+    });
+
+    testWidgets('Empty Dashboard starts clean with Restore Backup CTA',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1100, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            subjectsProvider.overrideWith(_EmptySubjectsNotifier.new),
+          ],
+          child: const MaterialApp(
+            home: DashboardScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('Offline · ₹0 Local RAG'), findsNothing);
+      expect(find.text('Your lecture vault is empty'), findsOneWidget);
+      expect(find.text('Restore Backup (.zip)'), findsOneWidget);
+    });
+
+    testWidgets('AppUpdateSheet renders safely with Release status',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AppUpdateSheet(
+              initialResult: UpdateCheckResult(
+                status: UpdateCheckStatus.upToDate,
+                message: 'Class Snap v1.0.0 is up to date.',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('App Updates'), findsOneWidget);
+      expect(find.text('Class Snap v1.0.0 is up to date.'), findsOneWidget);
+      expect(find.text('GitHub Releases'), findsOneWidget);
     });
   });
 }

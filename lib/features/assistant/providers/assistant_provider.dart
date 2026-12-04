@@ -40,93 +40,30 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
   @override
   Future<List<NoteItem>> build(int arg) async {
     if (kIsWeb) {
-      if (_webNotes.isEmpty) {
-        _seedWebDemoNotes(arg);
-      }
       return List<NoteItem>.from(_webNotes);
     }
     return DbHelper.instance.getNotesForSubject(arg);
   }
 
-  void _seedWebDemoNotes(int subjectId) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final demosBySubject = <int, List<({String title, String content})>>{
-      1: const [
-        (
-          title: 'Unit 2: Deadlocks & Banker\'s Algorithm',
-          content:
-              'A deadlock occurs when processes wait indefinitely for resources held by each other. '
-              'The four Coffman necessary conditions are Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait. '
-              'Banker\'s Algorithm checks whether granting a resource request leaves the system in a safe state by simulating Need = Max - Allocation.',
-        ),
-        (
-          title: 'Unit 3: Virtual Memory & Page Replacement',
-          content:
-              'Virtual memory separates logical memory from physical RAM using paging and page tables. '
-              'Belady\'s anomaly occurs in FIFO page replacement where adding more frames can increase page faults. '
-              'LRU (Least Recently Used) and Optimal replacement avoid Belady\'s anomaly because they satisfy the stack property.',
-        ),
-      ],
-      2: const [
-        (
-          title: 'Normalization: 1NF to BCNF',
-          content:
-              '1NF eliminates repeating groups so all attributes are atomic. '
-              '2NF removes partial dependencies on a composite key. '
-              '3NF removes transitive dependencies between non-key attributes, and BCNF requires every determinant to be a candidate superkey.',
-        ),
-        (
-          title: 'ACID Properties & Transactions',
-          content:
-              'Database transactions guarantee Atomicity, Consistency, Isolation, and Durability (ACID). '
-              'Two-Phase Locking (2PL) ensures conflict serializability across concurrent schedules.',
-        ),
-      ],
-      3: const [
-        (
-          title: 'TCP vs UDP Transport Layer',
-          content:
-              'TCP provides reliable, connection-oriented byte delivery with 3-way handshake, flow control, and congestion control (AIMD). '
-              'UDP is connectionless with minimal header overhead, suited for DNS lookups and live streaming.',
-        ),
-      ],
-      4: const [
-        (
-          title: 'Pigeonhole Principle & Graph Euler Paths',
-          content:
-              'The Pigeonhole Principle states that if n + 1 objects are placed into n boxes, at least one box contains two or more objects. '
-              'A connected undirected graph has an Eulerian circuit if and only if every vertex has even degree.',
-        ),
-      ],
-    };
-
-    final demos = demosBySubject[subjectId] ?? const [];
-    for (final d in demos) {
-      final noteId = _nextWebId++;
-      _webNotes.add(
-        NoteItem(
-          id: noteId,
-          subjectId: subjectId,
-          title: d.title,
-          content: d.content,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
-      final chunks = RagEngine.chunkText(d.content);
-      for (var i = 0; i < chunks.length; i++) {
-        _webChunks.add(
-          NoteChunk(
-            id: _nextWebId++,
-            noteId: noteId,
-            subjectId: subjectId,
-            noteTitle: d.title,
-            chunkIndex: i,
-            content: chunks[i],
-          ),
-        );
-      }
+  void replaceWebNotesAndChunks(
+    List<NoteItem> notes,
+    List<NoteChunk> chunks,
+  ) {
+    _webNotes
+      ..clear()
+      ..addAll(notes);
+    _webChunks
+      ..clear()
+      ..addAll(chunks);
+    var maxId = 100;
+    for (final n in _webNotes) {
+      if ((n.id ?? 0) > maxId) maxId = n.id!;
     }
+    for (final c in _webChunks) {
+      if ((c.id ?? 0) > maxId) maxId = c.id!;
+    }
+    _nextWebId = maxId + 1;
+    state = AsyncData(List<NoteItem>.from(_webNotes));
   }
 
   Future<void> addTextNote({
@@ -318,7 +255,6 @@ class NotesBySubjectNotifier extends FamilyAsyncNotifier<List<NoteItem>, int> {
 
   Future<List<NoteChunk>> getSubjectChunks() async {
     if (kIsWeb) {
-      if (_webNotes.isEmpty) _seedWebDemoNotes(arg);
       final combined =
           _webChunks.where((c) => c.subjectId == arg).toList();
 
@@ -447,5 +383,12 @@ class ChatHistoryNotifier extends FamilyAsyncNotifier<List<ChatMessage>, int> {
     }
     await DbHelper.instance.clearChatHistory(arg);
     state = const AsyncData([]);
+  }
+
+  void replaceWebMessages(List<ChatMessage> next) {
+    _webMessages
+      ..clear()
+      ..addAll(next);
+    state = AsyncData(List<ChatMessage>.from(_webMessages));
   }
 }

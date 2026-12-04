@@ -333,9 +333,9 @@ class PdfExportService {
             pen: borderPen,
             bounds: Rect.fromLTWH(0, sy, sSize.width, 54),
           );
-          final placeholder = slide.imageRelPath.startsWith('demo://')
-              ? '[Preview Demo Slide: ${pdfSafeText(slide.topicLabel)}]'
-              : '[Local image unavailable on this platform]';
+          final placeholder = slide.imageRelPath.startsWith('blob:')
+              ? '[Browser session image: ${pdfSafeText(slide.topicLabel)}]'
+              : '[Slide preview unavailable offline]';
           slidePage.graphics.drawString(
             placeholder,
             mutedFont,
@@ -404,7 +404,18 @@ class PdfExportService {
   }
 
   static Future<Uint8List?> _defaultLoadSlideImageBytes(SlideItem slide) async {
-    if (kIsWeb || slide.imageRelPath.startsWith('demo://')) return null;
+    if (slide.imageRelPath.startsWith('data:image/')) {
+      try {
+        return Uri.tryParse(slide.imageRelPath)?.data?.contentAsBytes();
+      } catch (_) {
+        return null;
+      }
+    }
+    if (kIsWeb ||
+        slide.imageRelPath.startsWith('blob:') ||
+        slide.imageRelPath.startsWith('demo://')) {
+      return null;
+    }
     try {
       final File file =
           await LocalFileService.instance.resolveRelativeFile(slide.imageRelPath);

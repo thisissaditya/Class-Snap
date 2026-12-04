@@ -11,6 +11,8 @@ import '../../core/theme/app_states.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
+import '../../core/updates/app_update_service.dart';
+import '../../core/updates/app_update_sheet.dart';
 import '../assistant/widgets/byok_settings_sheet.dart';
 import '../portability/widgets/portability_sheet.dart';
 import 'providers/subjects_provider.dart';
@@ -23,11 +25,30 @@ import 'widgets/subject_picker_sheet.dart';
 ///   Hero Bento Spotlight + 2/3-Column Bento Grid.
 /// - Mobile (`< 780px`): Streamlined Header + Asymmetric Hero Bento + 2-Column
 ///   Bento Grid + Floating Frosted Glass Dock.
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdatesQuietly());
+  }
+
+  Future<void> _checkUpdatesQuietly() async {
+    final bindingName = WidgetsBinding.instance.runtimeType.toString();
+    if (bindingName.contains('Test')) return;
+    final res = await AppUpdateService.instance.checkOncePerSession();
+    if (!mounted || res == null || !res.hasUpdate) return;
+    await AppUpdateSheet.show(context, initialResult: res);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final subjectsAsync = ref.watch(subjectsProvider);
     final selectedId = ref.watch(selectedSubjectIdProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -579,6 +600,7 @@ class DashboardScreen extends ConsumerWidget {
                     context,
                     initialSubjectId: activeSubject?.id,
                   ),
+                  onOpenUpdates: () => AppUpdateSheet.show(context),
                   onToggleTheme: () {
                     HapticFeedback.selectionClick();
                     ref.read(themeModeProvider.notifier).state =
@@ -713,6 +735,7 @@ class _DesktopNavigationRail extends StatelessWidget {
     required this.onNewSubject,
     required this.onOpenByok,
     required this.onOpenPortability,
+    required this.onOpenUpdates,
     required this.onToggleTheme,
   });
 
@@ -729,6 +752,7 @@ class _DesktopNavigationRail extends StatelessWidget {
   final VoidCallback onNewSubject;
   final VoidCallback onOpenByok;
   final VoidCallback onOpenPortability;
+  final VoidCallback onOpenUpdates;
   final VoidCallback onToggleTheme;
 
   @override
@@ -771,21 +795,12 @@ class _DesktopNavigationRail extends StatelessWidget {
                 ),
                 const SizedBox(width: 11),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Class Snap',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(color: primary),
-                      ),
-                      Text(
-                        'Offline · ₹0 Local RAG',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
+                  child: Text(
+                    'Class Snap',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(color: primary),
                   ),
                 ),
               ],
@@ -891,6 +906,13 @@ class _DesktopNavigationRail extends StatelessWidget {
                   label: 'Backup & PDF Export',
                   accent: AppColors.mint,
                   onTap: onOpenPortability,
+                ),
+                const SizedBox(height: 4),
+                _RailActionTile(
+                  icon: Icons.system_update_rounded,
+                  label: 'App Updates · v${AppUpdateService.currentVersion}',
+                  accent: AppColors.cyan,
+                  onTap: onOpenUpdates,
                 ),
               ],
             ),
@@ -1287,22 +1309,13 @@ class _MobileHeader extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Class Snap',
-                style: Theme.of(context)
-                    .textTheme
-                    .displayMedium
-                    ?.copyWith(color: iconColor, fontSize: 24),
-              ),
-              Text(
-                'Offline vault · On-device RAG',
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
+          child: Text(
+            'Class Snap',
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context)
+                .textTheme
+                .displayMedium
+                ?.copyWith(color: iconColor, fontSize: 24),
           ),
         ),
         _HeaderIconButton(

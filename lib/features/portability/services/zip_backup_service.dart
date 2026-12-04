@@ -106,7 +106,7 @@ class ZipBackupService {
   }
 
   /// Validates a stored SQLite relative asset path (`image_rel_path` /
-  /// `audio_rel_path`). Allows `demo://` URLs used in Flutter Web preview.
+  /// `audio_rel_path`) or safe browser session `blob:` / `data:` media URI.
   static String validateStoredAssetRelPath(
     String rawPath, {
     required String fieldName,
@@ -114,8 +114,32 @@ class ZipBackupService {
     if (rawPath.isEmpty) {
       throw FormatException('Backup field "$fieldName" cannot be empty.');
     }
+    if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(rawPath)) {
+      throw FormatException('Malformed control char in "$fieldName".');
+    }
+
+    // Safe Web camera/mic session blob URIs (e.g. blob:http://localhost:8080/<uuid>)
+    if (rawPath.startsWith('blob:http://') ||
+        rawPath.startsWith('blob:https://')) {
+      if (rawPath.length > 512 ||
+          rawPath.contains('..') ||
+          RegExp(r'\s').hasMatch(rawPath)) {
+        throw FormatException('Malformed blob URI in "$fieldName".');
+      }
+      return rawPath;
+    }
+
+    // Safe inline Web image/audio data URIs imported via FilePicker
+    if (rawPath.startsWith('data:image/') ||
+        rawPath.startsWith('data:audio/')) {
+      if (rawPath.length > 20 * 1024 * 1024 || rawPath.contains('..')) {
+        throw FormatException('Data URI exceeds safety limit in "$fieldName".');
+      }
+      return rawPath;
+    }
+
     if (rawPath.startsWith('demo://')) {
-      if (rawPath.length > 256 || RegExp(r'[\x00-\x1F\x7F]').hasMatch(rawPath)) {
+      if (rawPath.length > 256) {
         throw FormatException('Malformed demo asset URI in "$fieldName".');
       }
       return rawPath;
@@ -211,6 +235,7 @@ class ZipBackupService {
     Map<String, dynamic>? manifest;
     Map<String, List<Map<String, dynamic>>>? database;
     final vaultFiles = <String, Uint8List>{};
+    final unexpectedEntries = <String>[];
     var runningUncompressed = 0;
 
     for (final file in archive) {
@@ -272,15 +297,19 @@ class ZipBackupService {
         final safeRel = normalizeAndValidateEntryPath(relPath);
         vaultFiles[safeRel] = decompressed;
       } else {
-        throw FormatException(
-          'Unexpected entry "$normalizedPath" rejected by backup allowlist.',
-        );
+        unexpectedEntries.add(normalizedPath);
       }
     }
 
     if (manifest == null || database == null) {
       throw const FormatException(
-        'Incomplete backup ZIP: missing manifest.json or database.json.',
+        'Not a valid Class Snap backup (.zip). Please select an archive exported from Class Snap.',
+      );
+    }
+
+    if (unexpectedEntries.isNotEmpty) {
+      throw FormatException(
+        'Unexpected entry "${unexpectedEntries.first}" rejected by backup allowlist.',
       );
     }
 

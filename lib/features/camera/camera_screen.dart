@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,11 +10,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:record/record.dart';
 import '../../core/database/models/slide_item.dart';
-import '../../core/storage/local_file_service.dart';
+import '../../core/media/voice_audio_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/widgets/vault_slide_image.dart';
 import '../dashboard/providers/subjects_provider.dart';
 import '../dashboard/widgets/subject_picker_sheet.dart';
 import '../folder_detail/providers/slides_provider.dart';
@@ -161,10 +163,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       return;
     }
 
-    final webPreviewOnly =
-        kIsWeb && (_controller == null || !_controller!.value.isInitialized);
-    if (!webPreviewOnly &&
-        (_controller == null || !_controller!.value.isInitialized)) {
+    if (_controller == null || !_controller!.value.isInitialized) {
+      await _importPhotoFromFiles();
       return;
     }
 
@@ -182,10 +182,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
           setState(() => _burstProgress = i + 1);
         }
         HapticFeedback.mediumImpact();
-        await _captureSingleFrame(
-          subjectId,
-          webPreviewOnly: webPreviewOnly,
-        );
+        await _captureSingleFrame(subjectId);
         capturedInRun++;
         if (i + 1 < shots && mounted) {
           await Future<void>.delayed(_burstInterval);
@@ -197,7 +194,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
           SnackBar(
             content: Text(
               kIsWeb
-                  ? 'Captured $capturedInRun-slide burst (preview).'
+                  ? 'Captured $capturedInRun-slide burst.'
                   : 'Captured $capturedInRun-slide burst -> queued for offline OCR.',
             ),
             behavior: SnackBarBehavior.floating,
@@ -220,27 +217,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     }
   }
 
-  Future<void> _captureSingleFrame(
-    int subjectId, {
-    required bool webPreviewOnly,
-  }) async {
-    if (webPreviewOnly) {
-      final demoSlide = await ref
-          .read(slidesBySubjectProvider(subjectId).notifier)
-          .addDemoSlide();
-      if (!mounted) return;
-      setState(() {
-        _lastSnappedSlide = demoSlide;
-        _sessionSnapCount += 1;
-      });
-      return;
-    }
-
+  Future<void> _captureSingleFrame(int subjectId) async {
     final xFile = await _controller!.takePicture();
     if (kIsWeb) {
       final webSlide = await ref
           .read(slidesBySubjectProvider(subjectId).notifier)
-          .addDemoSlide(imageUrl: xFile.path);
+          .addWebSlide(imageUrl: xFile.path);
       if (!mounted) return;
       setState(() {
         _lastSnappedWebUrl = xFile.path;
@@ -263,6 +245,49 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     });
   }
 
+  Future<void> _importPhotoFromFiles() async {
+    final subjectId = ref.read(selectedSubjectIdProvider);
+    if (subjectId == null) {
+      await SubjectPickerSheet.show(context);
+      return;
+    }
+    try {
+      final files = await FilePicker.pickFiles(type: FileType.image);
+      if (files.isEmpty || !mounted) return;
+      final picked = files.first;
+      HapticFeedback.mediumImpact();
+
+      if (kIsWeb || picked.path == null) {
+        final bytes = await picked.readAsBytes();
+        final slide = await ref
+            .read(slidesBySubjectProvider(subjectId).notifier)
+            .addWebImageBytes(bytes, fileName: picked.name);
+        if (!mounted) return;
+        setState(() {
+          _lastSnappedWebUrl = slide.imageRelPath;
+          _lastSnappedSlide = slide;
+          _sessionSnapCount += 1;
+        });
+      } else {
+        final photoFile = File(picked.path!);
+        final slide = await ref
+            .read(slidesBySubjectProvider(subjectId).notifier)
+            .addCapturedSlide(photoFile);
+        if (!mounted) return;
+        setState(() {
+          _lastSnappedFile = photoFile;
+          _lastSnappedSlide = slide;
+          _sessionSnapCount += 1;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Image import failed: $e')),
+      );
+    }
+  }
+
   Future<void> _toggleVoiceNote() async {
     if (_isRecordingVoice) {
       await _stopVoiceNote();
@@ -282,39 +307,21 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
 
     HapticFeedback.mediumImpact();
 
-    if (kIsWeb) {
-      _pendingAudioRelPath = 'demo://memo_${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      _pendingAudioRelPath = await VoiceAudioService.startRecording(
+        _recorder,
+        subjectId: _lastSnappedSlide!.subjectId,
+      );
       _startVoiceTimer();
-      return;
-    }
-
-    final hasPerm = await _recorder.hasPermission();
-    if (!hasPerm) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Microphone permission is required for voice notes.'),
+        SnackBar(
+          content: Text('$e'),
           behavior: SnackBarBehavior.floating,
         ),
       );
-      return;
     }
-
-    final target = await LocalFileService.instance.createAudioMemoTarget(
-      _lastSnappedSlide!.subjectId,
-    );
-    _pendingAudioRelPath = target.relPath;
-
-    await _recorder.start(
-      const RecordConfig(
-        encoder: AudioEncoder.aacLc,
-        bitRate: 64000,
-        sampleRate: 44100,
-      ),
-      path: target.absPath,
-    );
-
-    _startVoiceTimer();
   }
 
   void _startVoiceTimer() {
@@ -339,33 +346,58 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     _voiceTimer?.cancel();
     HapticFeedback.selectionClick();
 
-    if (!kIsWeb) {
-      await _recorder.stop();
+    String? savedRelPath;
+    try {
+      savedRelPath = await VoiceAudioService.stopRecording(
+        _recorder,
+        pendingNativeRelPath: _pendingAudioRelPath,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Voice note error: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
 
     final slide = _lastSnappedSlide;
-    final relPath = _pendingAudioRelPath;
+    if (mounted) {
+      setState(() {
+        _isRecordingVoice = false;
+      });
+    }
 
-    setState(() {
-      _isRecordingVoice = false;
-    });
-
-    if (slide != null && relPath != null) {
+    if (slide != null && savedRelPath != null && savedRelPath.isNotEmpty) {
       await ref
           .read(slidesBySubjectProvider(slide.subjectId).notifier)
-          .attachAudioMemo(slide, relPath);
+          .attachAudioMemo(slide, savedRelPath);
+      _lastSnappedSlide = slide.copyWith(audioRelPath: savedRelPath);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               hitLimit
                   ? '5:00 max reached — voice note attached to slide!'
-                  : 'Study voice note attached to slide!',
+                  : 'Study voice note attached to slide! Tap it in Folder to play.',
             ),
             behavior: SnackBarBehavior.floating,
           ),
         );
       }
+    }
+  }
+
+  Future<void> _exitCamera({int? openFolderSubjectId}) async {
+    if (_isRecordingVoice) {
+      await _stopVoiceNote();
+    }
+    if (!mounted) return;
+    context.pop();
+    if (openFolderSubjectId != null) {
+      context.push('/folder/$openFolderSubjectId');
     }
   }
 
@@ -434,30 +466,52 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                     const SizedBox(height: 6),
                     Text(
                       kIsWeb
-                          ? 'Tap the shutter below to snap a demo slide, then tap the Mic to attach a 5-min study voice note.'
+                          ? 'Allow camera access or import a slide photo, then tap Mic to record a 5-min study voice note.'
                           : 'Still image capture only (no video mode).',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 20),
-                    // Retry camera init button
-                    FilledButton.icon(
-                      onPressed: () {
-                        _controller?.dispose();
-                        _controller = null;
-                        _initCamera();
-                      },
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      label: const Text('Retry Camera'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.indigo,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppTheme.pillRadius,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () {
+                            _controller?.dispose();
+                            _controller = null;
+                            _initCamera();
+                          },
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Retry Camera'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.indigo,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.pillRadius,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        OutlinedButton.icon(
+                          onPressed: _importPhotoFromFiles,
+                          icon: const Icon(Icons.photo_library_rounded, size: 18),
+                          label: const Text('Import Photo'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.35),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.pillRadius,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -497,7 +551,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
               children: [
                 _GlassCircleButton(
                   icon: Icons.close_rounded,
-                  onTap: () => context.pop(),
+                  onTap: () => _exitCamera(),
                 ),
                 SpringTactile(
                   onTap: () => SubjectPickerSheet.show(
@@ -744,6 +798,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                 ),
                 const SizedBox(height: 12),
                 _GlassCircleButton(
+                  icon: Icons.photo_library_rounded,
+                  onTap: _importPhotoFromFiles,
+                ),
+                const SizedBox(height: 12),
+                _GlassCircleButton(
                   icon: _isRecordingVoice
                       ? Icons.stop_rounded
                       : Icons.mic_rounded,
@@ -775,29 +834,36 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: _lastSnappedWebUrl != null
-                                  ? Image.network(
-                                      _lastSnappedWebUrl!,
+                              child: _lastSnappedSlide != null
+                                  ? VaultSlideImage(
+                                      relPath: _lastSnappedSlide!.imageRelPath,
+                                      accent: AppColors.indigo,
                                       width: 52,
                                       height: 52,
-                                      fit: BoxFit.cover,
                                     )
-                                  : _lastSnappedFile != null
-                                      ? Image.file(
-                                          _lastSnappedFile!,
+                                  : _lastSnappedWebUrl != null
+                                      ? VaultSlideImage(
+                                          relPath: _lastSnappedWebUrl!,
+                                          accent: AppColors.indigo,
                                           width: 52,
                                           height: 52,
-                                          fit: BoxFit.cover,
                                         )
-                                      : Container(
-                                          width: 52,
-                                          height: 52,
-                                          color: AppColors.darkSurfaceElevated,
-                                          child: const Icon(
-                                            Icons.slideshow_rounded,
-                                            color: AppColors.indigo,
-                                          ),
-                                        ),
+                                      : _lastSnappedFile != null
+                                          ? Image.file(
+                                              _lastSnappedFile!,
+                                              width: 52,
+                                              height: 52,
+                                              fit: BoxFit.cover,
+                                            )
+                                          : Container(
+                                              width: 52,
+                                              height: 52,
+                                              color: AppColors.darkSurfaceElevated,
+                                              child: const Icon(
+                                                Icons.slideshow_rounded,
+                                                color: AppColors.indigo,
+                                              ),
+                                            ),
                             )
                                 .animate(key: ValueKey(_sessionSnapCount))
                                 .scale(
@@ -880,15 +946,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
 
                 // Bottom-right: Done / View Folder
                 SpringTactile(
-                  onTap: activeSubject?.id == null
-                      ? () => context.pop()
-                      : () {
-                          context.pop();
-                          context.push(
-                            '/folder/${activeSubject!.id}',
-                            extra: activeSubject,
-                          );
-                        },
+                  onTap: () => _exitCamera(
+                    openFolderSubjectId: activeSubject?.id,
+                  ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,

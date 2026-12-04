@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,11 +5,11 @@ import 'package:go_router/go_router.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 import '../../core/database/models/slide_item.dart';
-import '../../core/storage/local_file_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/bento_surface.dart';
+import '../../core/widgets/vault_slide_image.dart';
 import '../folder_detail/providers/slides_provider.dart';
 import 'widgets/voice_note_bar.dart';
 
@@ -101,63 +100,19 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                               Colors.transparent,
                               BlendMode.dst,
                             ),
-                      child: (slide.imageRelPath.startsWith('blob:') ||
-                            slide.imageRelPath.startsWith('http'))
-                        ? Center(
-                            child: Image.network(
-                              slide.imageRelPath,
-                              fit: BoxFit.contain,
-                            ),
-                          )
-                        : slide.imageRelPath.startsWith('demo://')
-                        ? Center(
-                            child: Container(
-                              margin: const EdgeInsets.all(24),
-                              padding: const EdgeInsets.all(28),
-                              decoration: BoxDecoration(
-                                color: AppColors.darkSurface,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: AppColors.darkBorder),
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.slideshow_rounded,
-                                    size: 56,
-                                    color: AppColors.indigo,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    slide.topicLabel.isNotEmpty
-                                        ? slide.topicLabel
-                                        : 'Demo Lecture Slide',
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : FutureBuilder<File>(
-                      future: LocalFileService.instance
-                          .resolveRelativeFile(slide.imageRelPath),
-                      builder: (context, snap) {
-                        final file = snap.data;
-                        if (file == null || !file.existsSync()) {
-                          return const Center(
-                            child: Icon(
-                              Icons.broken_image_outlined,
-                              color: AppColors.darkTextMuted,
-                              size: 48,
-                            ),
-                          );
-                        }
-                        return Center(child: Image.file(file));
-                      },
-                    ),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: VaultSlideImage(
+                            relPath: slide.imageRelPath,
+                            accent: AppColors.indigo,
+                            fit: BoxFit.contain,
+                            emptyLabel: slide.topicLabel.isNotEmpty
+                                ? slide.topicLabel
+                                : 'Lecture Slide',
+                          ),
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -259,6 +214,54 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
                                 ),
                               ),
                             ),
+                            if (!_drawerExpanded && currentSlide.hasAudio)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: InkWell(
+                                  borderRadius:
+                                      BorderRadius.circular(AppTheme.pillRadius),
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _drawerExpanded = true);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          AppColors.indigo.withValues(alpha: 0.25),
+                                      borderRadius: BorderRadius.circular(
+                                        AppTheme.pillRadius,
+                                      ),
+                                      border: Border.all(
+                                        color: AppColors.indigo
+                                            .withValues(alpha: 0.6),
+                                      ),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.volume_up_rounded,
+                                          size: 13,
+                                          color: Colors.white,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Voice',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(

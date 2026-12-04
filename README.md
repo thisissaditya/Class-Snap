@@ -1,132 +1,169 @@
 # Class Snap
 
-An offline-first lecture slide vault and on-device RAG study assistant for college students — zero cloud lock-in, zero backend cost, and zero digital footprint by default.
+**Offline-first lecture slide vault, voice-context recorder, and grounded on-device RAG study assistant for college students** — zero shared backend cost, zero pre-seeded dummy clutter, and downloadable directly as a self-contained Android APK or runnable in Chrome Web view.
 
-Class Snap turns messy phone galleries into subject-scoped study sequences: snap slides directly into an app-private vault, attach 5-minute study voice notes, reorder topics for exam prep, and ask grounded questions over your own captured slide notes, text notes, and PDFs with verifiable passage citations.
-
----
-
-## The Core Workflow
-
-1. **Snap & Tag (`CameraScreen`)** — Open directly to a photo-only viewfinder (no video mode). Toggle **SINGLE** vs **BURST 3×** rapid capture straight into app-private `app_vault/` storage so lecture photos never pollute your personal gallery.
-2. **Attach Voice Context (`VoiceNoteBar`)** — Record up to 5 minutes of AAC audio explaining *how* to study a slide or what the professor emphasized.
-3. **Sequence for Study (`FolderDetailScreen`)** — Drag-and-drop slides into your custom exam study order, persisted via atomic SQLite batch transactions, track revision status (`Pending`, `Revise Again`, `Mastered`), and export **1-Tap Notes & Slides-to-PDF** study packets.
-4. **Ask Your Notes (`NotesAssistantScreen`)** — Add/edit private text notes or import lecture PDFs, then ask questions scoped strictly to that subject (searching across text notes, PDFs, and Phase 1 captured slide annotations). Inspect exact supporting passages, or get a deterministic **"Not found in your notes"** response when your material doesn't cover the topic.
-5. **Offline Portability & Backup (`PortabilitySheet`)** — Export your entire offline SQLite vault + `app_vault/` assets to a portable `.zip` archive (with Android Keystore BYOK keys excluded) or restore atomically with full Zip-Slip and Zip-Bomb verification.
+<p align="center">
+  <a href="https://github.com/thisissaditya/Class-Snap/releases/latest">
+    <img src="https://img.shields.io/badge/Download-Android%20APK-6366F1?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
+  </a>
+  <img src="https://img.shields.io/badge/Flutter-3.x%20%7C%20Web%20%2B%20Android-06B6D4?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter Android and Web" />
+  <img src="https://img.shields.io/badge/Storage-SQLite%20%2B%20FTS5-10B981?style=for-the-badge" alt="SQLite FTS5" />
+  <img src="https://img.shields.io/badge/AI-Local%20RAG%20%2B%20BYOK-F59E0B?style=for-the-badge" alt="Local RAG and BYOK" />
+</p>
 
 ---
 
-## Design & Architecture (₹0, Offline-First)
+## Screenshots
 
-Most student AI apps rely on a shared cloud database and embedded API keys, which hit free-tier storage caps, leak keys in decompiled APKs, and expose private notes. Class Snap eliminates the shared backend entirely and pairs it with a Deep Midnight Bento + Frosted Glass UI:
+### Bento Study Dashboard — Dark Midnight & Daylight Light Modes
+| Deep Midnight Bento (Desktop & Tablet) | Daylight Light Mode |
+| :---: | :---: |
+| ![Class Snap Dark Dashboard](docs/screenshots/dashboard-dark.png) | ![Class Snap Light Dashboard](docs/screenshots/dashboard-light.png) |
 
-| Layer | Implementation | Why |
+### On-Device Grounded RAG Assistant & Offline Portability
+| Ask Notes (Grounded Citations + No-Answer Gate) | Notes-to-PDF, Hardened `.zip` Vault & App Updates |
+| :---: | :---: |
+| ![Class Snap Notes Assistant](docs/screenshots/notes-assistant.png) | ![Class Snap Portability & Backup](docs/screenshots/portability-backup.png) |
+
+---
+
+## Download & Install (Android APK)
+
+1. Open [**GitHub Releases (Latest)**](https://github.com/thisissaditya/Class-Snap/releases/latest).
+2. Download `Class-Snap-v1.0.0.apk` (and optionally verify integrity using the attached `.sha256` checksum).
+3. Allow **Install unknown apps** for your browser/file manager on Android (Android 6.0+ / `minSdk 23`) and install.
+4. Class Snap starts with a **100% clean empty vault** — create your first subject or restore an existing `.zip` vault backup immediately.
+
+> [!NOTE]
+> **Built-In In-App Updates (`AppUpdateService`):** Class Snap periodically checks `api.github.com/repos/thisissaditya/Class-Snap/releases/latest` (opt-out toggleable under **App Updates**), sends zero personal/device data, and redirects safely to verified GitHub Release/APK links whenever a new version, feature module, or billing update ships — never crashing when offline.
+
+---
+
+## Core Workflow
+
+1. **Clean Vault Start & Subject Organization (`DashboardScreen`)**
+   - Starts completely empty (no fake dummy subjects or sample slides on either Android or Web).
+   - Organize lectures into color-coded Bento subject folders with live mastery rings and responsive Desktop Navigation Rail (`>= 780px`) or Mobile Frosted Glass Dock (`< 780px`).
+2. **Photo-Only Direct Capture + Burst Mode + Import (`CameraScreen`)**
+   - Toggle **SINGLE** vs **BURST 3×** rapid capture straight into app-private `app_vault/` storage (zero system gallery pollution), or import slide images directly on Web and Android.
+   - Auto-selects the current class folder via the **Weekly Timetable Auto-Matcher** (`TimetableScreen`).
+3. **5-Minute Study Voice Notes (`VoiceAudioService` + `VoiceNoteBar`)**
+   - Record up to 5 minutes explaining what the professor emphasized: AAC (`.m4a`) on Android and Opus/WAV browser blobs on Chrome Web.
+   - Play back with pause/resume position preservation and one-tap **Voice** indicator directly inside `SlideViewerScreen` and `RevisionModeScreen`.
+4. **Sequence, OCR & Active-Recall Revision (`FolderDetailScreen` + `RevisionModeScreen`)**
+   - Drag-and-drop slides into your exam study order inside atomic SQLite transactions.
+   - Background ML Kit text recognition (`OcrQueueService`) indexes slide text into SQLite `fts_slides` for instant prefix search (`VaultSearchScreen`).
+   - Practice active-recall flashcards (`Pending`, `Revise Again`, `Mastered`) with an optional high-contrast clarity filter.
+5. **Grounded Notes Assistant (`NotesAssistantScreen`)**
+   - Add private text notes or parse text-searchable lecture PDFs (`PdfParserService`), then ask subject-scoped questions.
+   - Retrieves top passages locally with BM25 scoring (`RagEngine`), displays verifiable passage citations, rejects unsupported questions with a deterministic **No-Answer Gate**, and optionally synthesizes answers using your own **BYOK** key (Gemini, Groq, or local Ollama).
+6. **Offline Portability (`PortabilitySheet`)**
+   - **1-Tap Notes & Slides-to-PDF (`PdfExportService`):** Export any subject's ordered slide sequence, images, study notes, OCR text, and attached documents into an offline `.pdf` study packet.
+   - **Hardened Vault Backup & Restore (`ZipBackupService`):** Export all SQLite tables and `app_vault/` media into a portable `.zip` archive (Android Keystore secrets strictly excluded), and restore cleanly on Android or Web sessions.
+
+---
+
+## Architecture (₹0 Backend, Local-First)
+
+| Layer | Implementation | Responsibility |
 |---|---|---|
-| **Storage & Search** | `sqflite` v2 + SQLite **FTS5** (`class_snap.db`) | Every phone holds its own database — no 512 MB shared ceiling, instant sanitized prefix search via `VaultSearchScreen`. |
-| **On-Device OCR** | `google_mlkit_text_recognition` (`OcrQueueService`) | Sequential background OCR indexes captured lecture slides automatically into `fts_slides` and RAG. |
-| **Media Vault** | App-private `app_vault/` (`LocalFileService`) | Slides and `.m4a` voice memos stay isolated from the system gallery with path-traversal protection. |
-| **On-Device RAG** | Pure-Dart BM25 + overlapping chunker (`RagEngine`) | Searches text notes, PDFs, and slide annotations locally with plural normalization, phrase boosts, and a deterministic No-Answer Gate. |
-| **Optional AI (BYOK)** | `flutter_secure_storage` + Gemini / Groq / Ollama | Bring your own free API key (stored in Android Keystore) or point to local Ollama. Works 100% locally even without a key. |
-| **Design & Motion** | `BentoGlowCard`, `FrostedGlassPill`, `Hero`, `AnimatedTheme`, `TactileScale` | Desktop Navigation Rail (`>=780px`), Asymmetric Hero Bento spotlight + Mobile frosted dock, hover/focus accessibility, reduced-motion support, and smooth 340ms theme morphs. |
-| **State & Routing** | `flutter_riverpod` + `go_router` | Reactive per-subject providers with smooth scale-slide transitions, Weekly Timetable auto-matcher, and Exam Revision Mode. |
-| **Offline Portability** | `syncfusion_flutter_pdf` + `archive` | 1-Tap subject Notes & Slides-to-PDF export (`PdfExportService`) and full local vault `.zip` backup/restore (`ZipBackupService`). |
+| **Database & FTS5** | `sqflite` v2 + SQLite FTS5 (`DbHelper`) | App-private `class_snap.db` storing subjects, timetable, slides, notes, RAG chunks, and chat history with atomic transactions. |
+| **Private Media Vault** | `app_vault/` (`LocalFileService`) + `VoiceAudioService` | Traversal-guarded storage (`subjects/sub_{id}/slides` & `audio`) plus Web session `blob:`/`data:` support. |
+| **On-Device OCR & Search** | `google_mlkit_text_recognition` (`OcrQueueService`) | Sequential background OCR indexing into `fts_slides` for instant offline prefix search. |
+| **Local RAG Engine** | Pure-Dart BM25 + overlapping chunker (`RagEngine`) | Strictly subject-scoped passage retrieval across notes, PDFs, and slide OCR/notes with deterministic No-Answer Gate. |
+| **Optional BYOK AI** | `flutter_secure_storage` + `ByokAiService` | User-supplied Gemini (`x-goog-api-key` header), Groq, or SSRF-guarded local Ollama inference. |
+| **Portability** | `syncfusion_flutter_pdf` + `archive` | Multi-page subject PDF generation (`PdfExportService`) and Zip-Slip/Zip-Bomb-safe `.zip` export/restore (`ZipBackupService`). |
+| **Release & Update Pipeline** | `AppUpdateService` + GitHub Actions | Semver release checking with HTTPS domain pinning + APK CI workflow template (`docs/ci/release-apk.yml`). |
 
 ---
 
 ## Security & Privacy Guarantees
 
-- **Strict Subject-Scoped Retrieval:** Queries filter `subject_id` at both the SQLite query boundary and the in-memory `RagEngine` boundary — notes from one subject never bleed into another.
-- **Deterministic No-Answer Gate:** Queries below the relevance threshold (`minRelevanceScore = 0.16`) are rejected locally without invoking an external LLM, preventing hallucinations and saving API quota.
-- **App-Private Vault Isolation:** `LocalFileService` canonicalizes paths and rejects `..` traversal or absolute paths outside `app_vault/`.
-- **Android OS Hardening:** `android:allowBackup="false"` prevents unencrypted cloud/ADB extraction of local notes/keys, and `network_security_config.xml` blocks external cleartext HTTP while allowing loopback-only local Ollama.
-- **Header-Only API Auth:** Gemini BYOK keys are sent strictly in the `x-goog-api-key` HTTP header (never in URL query parameters), preventing secret leakage into HTTP logs.
-- **SSRF & Transport Guards:** `ByokAiService.validateOllamaUri` blocks unsafe schemes (`file://`, etc.) and restricts cleartext `http://` strictly to localhost, `10.0.2.2`, and private RFC1918 LAN ranges.
-- **Prompt-Injection Boundaries:** Untrusted titles, passages, and queries have XML delimiters (`<`, `>`, `&`, `"`) escaped (`escapeXmlDelimited`) and instructions isolated inside `systemInstruction` / `role: system`.
-- **Hardened PDF Ingestion:** Offloaded via `compute()`, verifies `%PDF-` magic bytes, enforces 10 MB / 250-page anti-DoS caps, and strips NUL/control bytes (`PdfParserService`).
-- **Encrypted Key Storage:** Optional BYOK API keys live in Android Keystore via `flutter_secure_storage` on mobile (or session memory only on Web preview).
-- **Zero-Secret Hardened ZIP Backups:** `ZipBackupService` excludes Android Keystore BYOK keys completely (`includesByokSecrets: false`), enforces strict **Zip-Slip** path normalization (rejecting `..`, `\`, drive letters, absolute paths, NUL bytes, and symlinks), enforces **Zip-Bomb** decompression limits (max 5,000 entries, 50 MB/file, 250 MB total uncompressed), validates JSON table schemas & foreign keys, and stages files before running an atomic SQLite transaction + rollback-guarded directory swap.
+- **Zero Hardcoded Secrets & Zero Analytics:** All user notes, photos, and voice recordings stay strictly on-device. No analytics SDKs, crash trackers, or third-party cloud databases exist in the codebase.
+- **Android OS Hardening:** [AndroidManifest.xml](android/app/src/main/AndroidManifest.xml) sets `android:allowBackup="false"` and [network_security_config.xml](android/app/src/main/res/xml/network_security_config.xml) blocks cleartext HTTP across public hosts while allowing loopback-only (`localhost`, `127.0.0.1`, `10.0.2.2`) local Ollama.
+- **BYOK Isolation & SSRF Defenses:** API keys live strictly in Android Keystore via `flutter_secure_storage` and are never included in `.zip` backups (`includesByokSecrets: false`). `ByokAiService.validateOllamaUri` restricts cleartext `http://` to loopback / RFC1918 LAN IPs, Gemini keys travel strictly in the `x-goog-api-key` header, and XML prompt delimiters are escaped against injection.
+- **Hardened PDF Ingestion:** `PdfParserService` verifies `%PDF-` magic bytes, caps input at 10 MB and 250 pages, and strips NUL/control bytes before indexing.
+- **Hardened `.zip` Vault Restore (`ZipBackupService`):**
+  - Blocks **Zip-Slip** attacks (rejects `..`, `\`, drive prefixes, absolute paths, NUL/control bytes, and symbolic/hard links).
+  - Enforces **Zip-Bomb** ceilings (150 MB input cap, 5,000 max entries, 50 MB per file, 250 MB running decompressed ceiling verified against actual decompressed byte counts).
+  - Validates `manifest.json`, `database.json` schemas, and foreign-key integrity before staging `app_vault/` files and executing an atomic SQLite replacement transaction with directory rollback.
+- **Supply-Chain Verified In-App Updates:** `AppUpdateService.isAllowedReleaseUri` restricts update downloads exclusively to `https://github.com/thisissaditya/Class-Snap/` and official GitHub release asset CDN hosts (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`).
 
 ---
 
-## Quick Start
+## Quick Start & Local Development
 
 ### Prerequisites
-- Flutter SDK (`>=3.4.0 <4.0.0` Dart SDK; included locally under `./flutter/` if extracted in workspace)
-- Android SDK (for APK builds, `minSdk 23`) or Chrome (for web UI preview)
+- Flutter SDK (`>=3.4.0 <4.0.0` Dart SDK; local SDK folder `./flutter/` supported)
+- Chrome (for Web view) or Android SDK (`minSdk 23`) / Java 17
 
-### Run Locally
+### Run Static Analysis & Automated Tests
 ```bash
 git clone https://github.com/thisissaditya/Class-Snap.git
 cd Class-Snap
 flutter pub get
-```
-
-Run static analysis and unit/widget tests (covering RAG, OCR/FTS5 search, Timetable auto-match, Exam Revision, Notes-to-PDF export, Burst Capture, Zip-Slip/Zip-Bomb security & responsive UI):
-```bash
 flutter analyze
 flutter test
 ```
 
-Launch Web preview (uses in-memory per-subject demo data on Chrome):
+### Run Web View Locally
 ```powershell
-# Using workspace-local Flutter SDK on Windows PowerShell:
+# Windows PowerShell (with bundled SDK):
 .\flutter\bin\flutter.bat run -d chrome --web-port 8080
 
-# Or if flutter is in PATH:
+# Standard PATH:
 flutter run -d chrome --web-port 8080
 ```
 
-Build Android APK:
-```bash
-flutter build apk --release
-```
+### Build Release APK & Publish Updates
+- Push locally via Android SDK:
+  ```bash
+  flutter build apk --release
+  ```
+- **Automated GitHub Releases (Zero Local Android SDK Needed):** Copy [docs/ci/release-apk.yml](docs/ci/release-apk.yml) into `.github/workflows/release-apk.yml` on GitHub (or run `gh auth refresh -s workflow` before pushing), then tag & push `v1.0.0` (`git tag v1.0.0 && git push origin v1.0.0`). GitHub Actions automatically runs `flutter analyze`, `flutter test`, builds `Class-Snap-<tag>.apk` + `.sha256`, and publishes the APK directly to GitHub Releases. Existing user installs will be notified cleanly in-app via `AppUpdateService`.
+- Future release notes can optionally include `<!-- class_snap_meta:{"min_version":"1.1.0","required":false,"billing_available":true} -->` to trigger structured upgrade prompts safely without breaking older versions.
 
 ---
 
 ## Project Structure
 
 ```text
+docs/
+├── ci/release-apk.yml                     # GitHub Actions CI template: analyze, test, build & publish Android APK
+└── screenshots/                           # Showcase PNG screenshots (Dark, Light, Assistant, Portability)
 lib/
-├── app.dart                              # GoRouter scale-slide routes & 340ms AnimatedTheme morph
-├── main.dart                             # App entrypoint & portrait orientation lock
+├── app.dart                               # GoRouter scale-slide navigation & 340ms AnimatedTheme morph
+├── main.dart                              # App entrypoint & orientation setup
 ├── core/
 │   ├── database/
-│   │   ├── db_helper.dart                # SQLite v2 + FTS5 triggers (slides, notes, chunks, chat)
-│   │   └── models/                       # Subject, SlideItem, NoteItem, NoteChunk, ChatMessage
-│   ├── storage/local_file_service.dart   # App-private app_vault/ media & audio path manager
-│   └── theme/
-│       ├── app_colors.dart               # Deep Midnight Dark & Daylight Light tokens
-│       ├── bento_surface.dart            # BentoGlowCard (radial glow + rim) & FrostedGlassPill
-│       ├── app_states.dart               # BentoSkeletonGrid, BentoListSkeleton & StateFeedbackCard
-│       ├── app_motion.dart               # Tactile spring, desktop hover lift, focus & reduced motion
-│       ├── app_theme.dart                # Unified Dark/Light SnackBars, Dialogs, Sheets & Tooltips
-│       └── app_typography.dart           # Plus Jakarta Sans, Inter & tabular figures
+│   │   ├── db_helper.dart                 # SQLite v2 + FTS5 triggers & atomic backup export/restore transactions
+│   │   └── models/                        # Subject, SlideItem, NoteItem, NoteChunk, ChatMessage, TimetableSlot
+│   ├── media/voice_audio_service.dart     # Cross-platform 5-min mic recording (Android .m4a + Web Opus/WAV)
+│   ├── storage/local_file_service.dart    # App-private app_vault/ manager with path-traversal protection
+│   ├── updates/
+│   │   ├── app_update_service.dart        # Semver GitHub Release checker, metadata parser & URL allowlist
+│   │   └── app_update_sheet.dart          # Non-crashing in-app update dialog & APK download redirect
+│   ├── widgets/vault_slide_image.dart     # Shared renderer for app_vault files, Web blobs & data URIs
+│   └── theme/                             # Deep Midnight Dark & Daylight Light tokens, BentoGlowCard & motion
 └── features/
-    ├── dashboard/                        # Left Navigation Rail (>=780px), Hero Bento & frosted dock
-    ├── camera/                           # Photo-only capture (Single & 3x Burst), framing grid, AUTO badge & 5-min voice notes
-    ├── folder_detail/                    # Drag-to-reorder study list, grid view, status filters & 1-Tap PDF export
+    ├── dashboard/                         # Clean empty-vault start, Desktop Rail, Hero Bento & Frosted Glass Dock
+    ├── camera/                            # Photo-only camera (Single & 3x Burst), device photo import & 5-min mic
+    ├── folder_detail/                     # Drag-to-reorder sequence, status filters & 1-Tap PDF export
     ├── portability/
     │   ├── services/
-    │   │   ├── pdf_export_service.dart   # Offline subject slides & notes-to-PDF generator + filename sanitizer
-    │   │   └── zip_backup_service.dart   # Hardened vault .zip export & Zip-Slip/Zip-Bomb atomic restore
-    │   └── widgets/portability_sheet.dart # Bento modal sheet for PDF export & ZIP backup/restore
-    ├── slide_viewer/                     # Pinch-zoom PhotoViewGallery, clarity contrast boost, status triage & VoiceNoteBar
-    ├── ocr/services/ocr_queue_service.dart  # On-device ML Kit background OCR queue into FTS5
-    ├── search/vault_search_screen.dart   # Instant offline FTS5 search across topics, OCR & notes
-    ├── timetable/                        # Weekly schedule CRUD & live Auto-Folder Matcher
-    ├── revision/revision_mode_screen.dart   # Active-recall Exam Revision Mode with voice memos & contrast boost
-    └── assistant/
-        ├── notes_assistant_screen.dart   # Segmented Ask Notes (RAG) + Notes & PDFs library tabs
-        ├── providers/                    # Subject-scoped notes, slide-note bridge, chat, BYOK
-        ├── services/
-        │   ├── rag_engine.dart           # Chunking, BM25 scorer, plural/phrase boost, No-Answer Gate
-        │   ├── pdf_parser_service.dart   # Magic-byte check, 250-page cap, NUL sanitization
-        │   └── byok_ai_service.dart      # Encrypted BYOK (Gemini header / Groq / validated Ollama)
-        └── widgets/byok_settings_sheet.dart
+    │   │   ├── pdf_export_service.dart    # Offline notes & slides-to-PDF study packet generator
+    │   │   └── zip_backup_service.dart    # Hardened .zip backup & Zip-Slip/Zip-Bomb atomic restore
+    │   └── widgets/portability_sheet.dart # Bento modal sheet for PDF export, ZIP backup/restore & app updates
+    ├── slide_viewer/                      # Pinch-zoom PhotoViewGallery, clarity filter & audible VoiceNoteBar
+    ├── ocr/services/ocr_queue_service.dart # Background ML Kit OCR queue into SQLite FTS5
+    ├── search/vault_search_screen.dart    # Instant offline FTS5 search across topics, OCR & notes
+    ├── timetable/                         # Weekly schedule CRUD & live Auto-Folder Matcher
+    ├── revision/revision_mode_screen.dart # Active-recall Exam Revision Mode with voice memos & clarity filter
+    └── assistant/                         # Grounded On-Device RAG chat, PDF parser & encrypted BYOK settings
 test/
-├── rag_engine_test.dart                  # Chunking, subject scoping, No-Answer, SSRF, path isolation & Timetable
-├── portability_test.dart                 # Notes-to-PDF round-trip, Zip-Slip/Zip-Bomb guards, schema checks & Phase 3 UI
-└── widget_test.dart                      # Mobile/Desktop shells, Folder, Assistant, Timetable, Revision & Search UI tests
+├── rag_engine_test.dart                   # Chunking, subject scoping, No-Answer, SSRF, path isolation & Timetable
+├── portability_test.dart                  # PDF round-trip, Zip-Slip/Zip-Bomb/blob checks, AppUpdateService & UI tests
+└── widget_test.dart                       # Mobile/Desktop shells, Folder, Assistant, Timetable, Revision & Search tests
 ```
 
 ---
@@ -134,17 +171,13 @@ test/
 ## Roadmap
 
 - **Phase 1 — Core Vault (Complete):** Bento Subject Dashboard, Photo-Only Direct Camera, 5-Min Study Voice Notes, Subject Picker, Drag-to-Reorder Study Sequences, Pinch-Zoom Slide Viewer.
-- **Phase 2 — Campus Notes Assistant, UI Overhaul & Smarts (Complete):**
-  - [x] Adaptive Desktop Navigation Rail, Asymmetric Hero Bento, Frosted Glass Dock & Hover/Focus Accessibility
-  - [x] Private per-subject Text-Note Library (create, edit, re-index, delete) & Chat History
-  - [x] Unified On-Device BM25 RAG across Notes, PDFs & Slide Annotations + Source References & No-Answer Gate
-  - [x] Page-aware PDF Text Parsing & Hardened Encrypted BYOK AI (Gemini / Groq / Ollama)
-  - [x] Background ML Kit OCR queue into SQLite `fts_slides` + Instant FTS5 Vault Search
-  - [x] Weekly Timetable Auto-Matcher, Lecture Clarity Filter & Active-Recall Exam Revision Mode
-- **Phase 3 — Portability (Complete):**
+- **Phase 2 — Campus Notes Assistant, UI Overhaul & Smarts (Complete):** Adaptive Desktop Navigation Rail, Asymmetric Hero Bento, Frosted Glass Dock, Private Text-Note Library, On-Device BM25 RAG + No-Answer Gate, Page-Aware PDF Text Parsing, Encrypted BYOK AI, Background ML Kit OCR into FTS5, Weekly Timetable Auto-Matcher & Exam Revision Mode.
+- **Phase 3 — Portability, Audio/Web Parity & Release Readiness (Complete):**
   - [x] 1-Tap Subject Notes & Slides-to-PDF Export (`PdfExportService`)
-  - [x] Rapid Multi-Slide Burst Capture (`BURST 3x` mode in `CameraScreen` -> `app_vault/` + ML Kit OCR queue)
-  - [x] Hardened Local Vault ZIP Backup & Atomic Restore (`ZipBackupService` with Zip-Slip, Zip-Bomb, schema/FK & zero-secret guarantees)
+  - [x] Burst Capture Mode (`BURST 3×`) + Cross-Platform Image Import
+  - [x] Real Cross-Platform Voice Recording & Audible Playback (`VoiceAudioService` + `VoiceNoteBar`)
+  - [x] Hardened Local Vault ZIP Backup & Atomic Restore (`ZipBackupService` with Web `blob:`/`data:` parity, Zip-Slip & Zip-Bomb guards)
+  - [x] Zero-Dummy-Data Clean Vault Production Build, Automated GitHub APK Release Pipeline & In-App Update System (`AppUpdateService`)
 
 ---
 
