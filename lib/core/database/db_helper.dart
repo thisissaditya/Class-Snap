@@ -411,6 +411,21 @@ class DbHelper {
     await db.delete('slides', where: 'id = ?', whereArgs: [slideId]);
   }
 
+  /// Atomically deletes multiple slides in a single SQLite transaction.
+  /// Associated `fts_slides` rows are cleaned up via `trg_slides_ad`.
+  Future<void> deleteSlides(List<int> slideIds) async {
+    final cleanIds = slideIds.where((id) => id > 0).toSet().toList();
+    if (cleanIds.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final id in cleanIds) {
+        batch.delete('slides', where: 'id = ?', whereArgs: [id]);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
   /// Persists custom study order in a single atomic SQLite batch transaction.
   Future<void> batchUpdateSortOrder(List<SlideItem> orderedSlides) async {
     final db = await database;

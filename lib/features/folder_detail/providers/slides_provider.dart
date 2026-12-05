@@ -289,15 +289,24 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
   }
 
   Future<void> deleteSlide(SlideItem slide) async {
-    if (slide.id == null) return;
+    await deleteSlides([slide]);
+  }
+
+  /// Batch-deletes multiple slides along with their vaulted image and voice files.
+  Future<void> deleteSlides(List<SlideItem> slides) async {
+    final ids = slides.map((s) => s.id).whereType<int>().toSet();
+    if (ids.isEmpty) return;
     if (kIsWeb) {
-      _webSlides.removeWhere((s) => s.id == slide.id);
+      _webSlides.removeWhere((s) => s.id != null && ids.contains(s.id));
       await refresh();
       return;
     }
-    await DbHelper.instance.deleteSlide(slide.id!);
-    await LocalFileService.instance.deleteRelativeFile(slide.imageRelPath);
-    await LocalFileService.instance.deleteRelativeFile(slide.audioRelPath);
+    await DbHelper.instance.deleteSlides(ids.toList());
+    for (final slide in slides) {
+      if (slide.id == null || !ids.contains(slide.id)) continue;
+      await LocalFileService.instance.deleteRelativeFile(slide.imageRelPath);
+      await LocalFileService.instance.deleteRelativeFile(slide.audioRelPath);
+    }
     await refresh();
     ref.invalidate(subjectsProvider);
   }

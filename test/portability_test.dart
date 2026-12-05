@@ -62,6 +62,45 @@ class _TestSlidesNotifier extends SlidesBySubjectNotifier {
       ];
 }
 
+class _MultiSlideTestNotifier extends SlidesBySubjectNotifier {
+  final List<SlideItem> _items = [
+    const SlideItem(
+      id: 1,
+      subjectId: 1,
+      topicLabel: 'Paging Basics',
+      imageRelPath: 'demo://slide_1',
+      sortOrder: 0,
+      capturedAt: 1,
+    ),
+    const SlideItem(
+      id: 2,
+      subjectId: 1,
+      topicLabel: 'TLB Caching',
+      imageRelPath: 'demo://slide_2',
+      sortOrder: 1,
+      capturedAt: 2,
+    ),
+    const SlideItem(
+      id: 3,
+      subjectId: 1,
+      topicLabel: 'Page Faults',
+      imageRelPath: 'demo://slide_3',
+      sortOrder: 2,
+      capturedAt: 3,
+    ),
+  ];
+
+  @override
+  Future<List<SlideItem>> build(int arg) async => List<SlideItem>.from(_items);
+
+  @override
+  Future<void> deleteSlides(List<SlideItem> slides) async {
+    final ids = slides.map((s) => s.id).whereType<int>().toSet();
+    _items.removeWhere((s) => s.id != null && ids.contains(s.id));
+    state = AsyncData(List<SlideItem>.from(_items));
+  }
+}
+
 class _TestNotesNotifier extends NotesBySubjectNotifier {
   @override
   Future<List<NoteItem>> build(int arg) async => const [
@@ -428,22 +467,22 @@ void main() {
       final requiredClient = MockClient((_) async {
         return http.Response(
           jsonEncode({
-            'tag_name': 'v1.2.0',
-            'name': 'Class Snap v1.2.0',
+            'tag_name': 'v1.3.0',
+            'name': 'Class Snap v1.3.0',
             'html_url':
-                'https://github.com/thisissaditya/Class-Snap/releases/tag/v1.2.0',
+                'https://github.com/thisissaditya/Class-Snap/releases/tag/v1.3.0',
             'body':
-                'Added new export tools.\n<!-- class_snap_meta:{"min_version":"1.2.0","required":true,"billing_available":true} -->',
+                'Added new export tools.\n<!-- class_snap_meta:{"min_version":"1.3.0","required":true,"billing_available":true} -->',
             'assets': [
               {
-                'name': 'Class-Snap-v1.2.0.apk',
+                'name': 'Class-Snap-v1.3.0.apk',
                 'browser_download_url':
-                    'https://github.com/thisissaditya/Class-Snap/releases/download/v1.2.0/Class-Snap-v1.2.0.apk',
+                    'https://github.com/thisissaditya/Class-Snap/releases/download/v1.3.0/Class-Snap-v1.3.0.apk',
               },
               {
-                'name': 'Class-Snap-v1.2.0-iOS-unsigned.ipa',
+                'name': 'Class-Snap-v1.3.0-iOS-unsigned.ipa',
                 'browser_download_url':
-                    'https://github.com/thisissaditya/Class-Snap/releases/download/v1.2.0/Class-Snap-v1.2.0-iOS-unsigned.ipa',
+                    'https://github.com/thisissaditya/Class-Snap/releases/download/v1.3.0/Class-Snap-v1.3.0-iOS-unsigned.ipa',
               },
             ],
           }),
@@ -458,11 +497,11 @@ void main() {
       expect(requiredRes.release?.billingAvailable, isTrue);
       expect(
         requiredRes.release?.apkDownloadUri.toString(),
-        contains('Class-Snap-v1.2.0.apk'),
+        contains('Class-Snap-v1.3.0.apk'),
       );
       expect(
         requiredRes.release?.ipaDownloadUri.toString(),
-        contains('Class-Snap-v1.2.0-iOS-unsigned.ipa'),
+        contains('Class-Snap-v1.3.0-iOS-unsigned.ipa'),
       );
 
       final notFoundClient = MockClient((_) async => http.Response('{}', 404));
@@ -668,6 +707,118 @@ void main() {
       expect(find.text('App Updates'), findsOneWidget);
       expect(find.text('Class Snap v1.0.0 is up to date.'), findsOneWidget);
       expect(find.text('GitHub Releases'), findsOneWidget);
+    });
+
+    testWidgets(
+        'FolderDetailScreen supports multi-select batch slide delete without overflow',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            subjectsProvider.overrideWith(_TestSubjectsNotifier.new),
+            slidesBySubjectProvider.overrideWith(_MultiSlideTestNotifier.new),
+          ],
+          child: const MaterialApp(
+            home: FolderDetailScreen(subjectId: 1),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('3 Slides'), findsOneWidget);
+      expect(find.text('Select'), findsOneWidget);
+
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 Selected'), findsOneWidget);
+
+      await tester.tap(find.text('Paging Basics'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Page Faults'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 Selected'), findsOneWidget);
+      expect(find.text('Delete (2)'), findsOneWidget);
+
+      await tester.tap(find.text('Delete (2)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 2 Slides?'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete (2)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 Slide'), findsOneWidget);
+      expect(find.text('TLB Caching'), findsOneWidget);
+      expect(find.text('Paging Basics'), findsNothing);
+      expect(find.text('Page Faults'), findsNothing);
+    });
+  });
+
+  group('Camera Zoom (3x–8x)', () {
+    test('buildZoomStops adapts cleanly across 3x, 4x, 8x+ and unsupported devices',
+        () {
+      expect(CameraScreen.buildZoomStops(1.0, 1.0), isEmpty);
+      expect(CameraScreen.buildZoomStops(1.0, 3.0), equals([1.0, 2.0, 3.0]));
+      expect(
+        CameraScreen.buildZoomStops(1.0, 4.0),
+        equals([1.0, 2.0, 3.0, 4.0]),
+      );
+      expect(
+        CameraScreen.buildZoomStops(1.0, 12.0),
+        equals([1.0, 2.0, 3.0, 5.0, 8.0]),
+      );
+      expect(
+        CameraScreen.buildZoomStops(0.6, 10.0),
+        equals([0.6, 1.0, 2.0, 3.0, 5.0, 8.0]),
+      );
+    });
+
+    testWidgets('CameraZoomControls switches presets and expands fine slider',
+        (WidgetTester tester) async {
+      var zoom = 1.0;
+      var showSlider = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Center(
+              child: StatefulBuilder(
+                builder: (context, setModalState) {
+                  return CameraZoomControls(
+                    minZoom: 1.0,
+                    maxZoom: 8.0,
+                    currentZoom: zoom,
+                    zoomStops: const [1.0, 2.0, 3.0, 5.0, 8.0],
+                    showSlider: showSlider,
+                    onToggleSlider: () =>
+                        setModalState(() => showSlider = !showSlider),
+                    onZoomChanged: (next) => setModalState(() => zoom = next),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('3×'));
+      await tester.pumpAndSettle();
+      expect(zoom, 3.0);
+
+      await tester.tap(find.text('8×'));
+      await tester.pumpAndSettle();
+      expect(zoom, 8.0);
+
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
     });
   });
 }

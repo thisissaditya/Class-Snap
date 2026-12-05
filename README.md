@@ -39,12 +39,12 @@
 
 ### Android APK (Any Device)
 1. Open [**GitHub Releases (Latest)**](https://github.com/thisissaditya/Class-Snap/releases/latest).
-2. Download `Class-Snap-v1.1.0.apk` (universal release APK for `armeabi-v7a`, `arm64-v8a`, and `x86_64`, plus optional `.sha256` verification file).
+2. Download `Class-Snap-v1.2.0.apk` (universal release APK for `armeabi-v7a`, `arm64-v8a`, and `x86_64`, plus optional `.sha256` verification file).
 3. Allow **Install unknown apps** for your browser or file manager (Android 7.0+ / `minSdk 24`) and install.
 4. On first launch, tap **Allow All Permissions** in the setup sheet (or grant individually) for **Camera**, **Microphone (Voice Notes)**, **Local Storage / Photos**, and **Lecture Notifications**.
 
 ### iPhone / iPad (iOS Variant)
-1. Open [**GitHub Releases (Latest)**](https://github.com/thisissaditya/Class-Snap/releases/latest) and download `Class-Snap-v1.1.0-iOS-unsigned.ipa` to sideload via **AltStore**, **SideStore**, or **Sideloadly**, OR build directly from source on macOS (`ios/` configured for iOS 15.0+ Swift Package Manager):
+1. Open [**GitHub Releases (Latest)**](https://github.com/thisissaditya/Class-Snap/releases/latest) and download `Class-Snap-v1.2.0-iOS-unsigned.ipa` to sideload via **AltStore**, **SideStore**, or **Sideloadly**, OR build directly from source on macOS (`ios/` configured for iOS 15.0+ Swift Package Manager):
    ```bash
    flutter config --enable-swift-package-manager
    flutter pub get
@@ -63,14 +63,14 @@
    - Starts completely empty (no fake dummy subjects or sample slides on Android, iOS, or Web).
    - Organize lectures into color-coded Bento subject folders with live mastery rings and responsive Desktop Navigation Rail (`>= 780px`) or Mobile Frosted Glass Dock (`< 780px`).
    - Built-in **Permissions Setup (`PermissionsSheet`)** requests Camera, Voice Microphone, Local Storage/Photos, and Class Notifications cleanly on startup or anytime via **Access** / **Device Permissions**.
-2. **Photo-Only Direct Capture + Burst Mode + Import (`CameraScreen` & `FolderDetailScreen`)**
-   - Toggle **SINGLE** vs **BURST 3×** rapid capture straight into app-private `app_vault/` storage (zero system gallery clutter), switch front/rear camera, or import slide photos from Gallery/Files directly inside Camera or any Subject Folder.
+2. **Photo-Only Direct Capture + Zoom (3×–8×) + Burst Mode + Import (`CameraScreen` & `FolderDetailScreen`)**
+   - Toggle **SINGLE** vs **BURST 3×** rapid capture straight into app-private `app_vault/` storage (zero system gallery clutter), pinch-to-zoom or tap **1×–8×** zoom presets & slider (adapting cleanly to each device's `3×–8×` camera hardware limits for backbenchers), switch front/rear camera, or import slide photos from Gallery/Files directly inside Camera or any Subject Folder.
    - Auto-selects the current class folder via the **Weekly Timetable Auto-Matcher** (`TimetableScreen`) and schedules weekly class alerts 5 minutes before each lecture.
 3. **5-Minute Study Voice Notes (`VoiceAudioService` + `VoiceNoteBar`)**
    - Record up to 5 minutes explaining what the professor emphasized: AAC (`.m4a`) on Android & iOS (speaker-routed playback) and Opus/WAV browser blobs on Chrome Web.
    - Play back with pause/resume position preservation, add/edit Slide Topics & Sticky Notes, and spot audio attachments immediately with the **Voice** badge in `SlideViewerScreen` and `RevisionModeScreen`.
-4. **Sequence, OCR & Active-Recall Revision (`FolderDetailScreen` + `RevisionModeScreen`)**
-   - Drag-and-drop slides into your exam study order inside atomic SQLite transactions.
+4. **Sequence, Multi-Select Delete, OCR & Active-Recall Revision (`FolderDetailScreen` + `RevisionModeScreen`)**
+   - Drag-and-drop slides into your exam study order inside atomic SQLite transactions, or tap **Select** / long-press slides in List or Grid view to batch-delete multiple slides along with their images and voice memos.
    - Background ML Kit text recognition (`OcrQueueService`) indexes slide text into SQLite for instant offline prefix search (`VaultSearchScreen`) — automatically using SQLite FTS5 when present and indexed SQLite `LIKE` fallback on Android OEM builds without FTS5.
    - Practice active-recall flashcards (`Pending`, `Revise Again`, `Mastered`) with an optional high-contrast clarity filter.
 5. **Grounded Notes Assistant (`NotesAssistantScreen`)**
@@ -175,8 +175,8 @@ lib/
 │   └── theme/                           # Deep Midnight Dark & Daylight Light tokens, BentoGlowCard & motion
 └── features/
     ├── dashboard/                       # Clean empty-vault start, Desktop Rail, Hero Bento & Frosted Glass Dock
-    ├── camera/                          # Photo-only camera (Single/Burst 3x, Flip), photo import & 5-min mic
-    ├── folder_detail/                   # Drag-to-reorder sequence, photo import, status filters & PDF export
+    ├── camera/                          # Photo-only camera (Single/Burst 3x, 3x-8x Zoom, Flip), import & mic
+    ├── folder_detail/                   # Drag-to-reorder sequence, multi-select batch delete, import & PDF export
     ├── portability/
     │   ├── services/
     │   │   ├── pdf_export_service.dart  # Offline notes & slides-to-PDF study packet generator

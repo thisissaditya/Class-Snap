@@ -30,6 +30,51 @@ import '../timetable/providers/timetable_provider.dart';
 class CameraScreen extends ConsumerStatefulWidget {
   const CameraScreen({super.key});
 
+  /// Maximum optical/digital zoom exposed for crisp lecture slide photos.
+  static const double maxSupportedZoomCap = 8.0;
+
+  /// Computes clean zoom preset stops (`1x` up to hardware max `3x–8x`).
+  @visibleForTesting
+  static List<double> buildZoomStops(double minZoom, double maxZoom) {
+    final safeMin = minZoom.isFinite ? minZoom.clamp(0.5, 1.0) : 1.0;
+    final cappedMax =
+        maxZoom.isFinite ? maxZoom.clamp(safeMin, maxSupportedZoomCap) : safeMin;
+    if (cappedMax <= safeMin + 0.05) return const [];
+
+    final stops = <double>[];
+    if (safeMin < 0.85) {
+      stops.add(double.parse(safeMin.toStringAsFixed(1)));
+    }
+    if (safeMin <= 1.05 && cappedMax >= 0.95) {
+      stops.add(1.0);
+    }
+    for (final step in const [2.0, 3.0, 5.0, 8.0]) {
+      if (cappedMax >= step - 0.05) {
+        stops.add(step);
+      }
+    }
+    if (stops.isNotEmpty &&
+        (cappedMax - stops.last).abs() >= 0.4 &&
+        cappedMax > 1.2) {
+      stops.add(double.parse(cappedMax.toStringAsFixed(1)));
+    }
+    if (stops.length < 2 && cappedMax > safeMin + 0.05) {
+      return [
+        double.parse(safeMin.toStringAsFixed(1)),
+        double.parse(cappedMax.toStringAsFixed(1)),
+      ];
+    }
+    return stops;
+  }
+
+  static String formatZoomLabel(double zoom) {
+    final rounded = zoom.roundToDouble();
+    if ((zoom - rounded).abs() < 0.06) {
+      return '${rounded.toInt()}×';
+    }
+    return '${zoom.toStringAsFixed(1)}×';
+  }
+
   @override
   ConsumerState<CameraScreen> createState() => _CameraScreenState();
 }
@@ -54,6 +99,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
   bool _capturing = false;
   int _burstProgress = 0;
   int _sessionSnapCount = 0;
+  double _minZoom = 1.0;
+  double _maxZoom = 1.0;
+  double _currentZoom = 1.0;
+  double _basePinchZoom = 1.0;
+  bool _showZoomSlider = false;
+  bool _zoomApplying = false;
+  double? _queuedZoom;
   File? _lastSnappedFile;
   String? _lastSnappedWebUrl;
   SlideItem? _lastSnappedSlide;
@@ -148,6 +200,20 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
         const Duration(seconds: 15),
       );
 
+      var minZoom = 1.0;
+      var maxZoom = 1.0;
+      try {
+        final rawMin = await controller.getMinZoomLevel();
+        final rawMax = await controller.getMaxZoomLevel();
+        minZoom = rawMin.isFinite ? rawMin.clamp(0.5, 1.0) : 1.0;
+        maxZoom = rawMax.isFinite
+            ? rawMax.clamp(minZoom, CameraScreen.maxSupportedZoomCap)
+            : 1.0;
+      } catch (_) {
+        minZoom = 1.0;
+        maxZoom = 1.0;
+      }
+
       if (!mounted) {
         await controller.dispose();
         return;
@@ -157,6 +223,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
         _controller = controller;
         _initializing = false;
         _flashOn = false;
+        _minZoom = minZoom;
+        _maxZoom = maxZoom;
+        _currentZoom = 1.0.clamp(minZoom, maxZoom);
+        _showZoomSlider = false;
+        _queuedZoom = null;
       });
     } on TimeoutException {
       if (!mounted) return;
@@ -179,9 +250,50 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
     HapticFeedback.selectionClick();
     final old = _controller;
     _controller = null;
+    _queuedZoom = null;
+    _minZoom = 1.0;
+    _maxZoom = 1.0;
+    _currentZoom = 1.0;
+    _showZoomSlider = false;
     await old?.dispose();
     final nextIdx = (_selectedCameraIndex + 1) % _cameras.length;
     await _initCamera(cameraIndexOverride: nextIdx);
+  }
+
+  void _setZoomLevel(double target) {
+    final controller = _controller;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        _maxZoom <= _minZoom + 0.05) {
+      return;
+    }
+    final clamped = target.clamp(_minZoom, _maxZoom).toDouble();
+    if ((clamped - _currentZoom).abs() > 0.005) {
+      setState(() => _currentZoom = clamped);
+    }
+    _queuedZoom = clamped;
+    if (!_zoomApplying) {
+      unawaited(_drainZoomQueue());
+    }
+  }
+
+  Future<void> _drainZoomQueue() async {
+    _zoomApplying = true;
+    try {
+      while (_queuedZoom != null) {
+        final next = _queuedZoom!;
+        _queuedZoom = null;
+        final controller = _controller;
+        if (controller == null || !controller.value.isInitialized) break;
+        try {
+          await controller.setZoomLevel(next);
+        } catch (_) {
+          // Ignore transient zoom adjustment errors during camera switches
+        }
+      }
+    } finally {
+      _zoomApplying = false;
+    }
   }
 
   @override
@@ -492,6 +604,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
           );
     final isTimetableMatch =
         liveSlot != null && activeSubject?.id == liveSlot.subjectId;
+    final zoomStops = CameraScreen.buildZoomStops(_minZoom, _maxZoom);
+    final hasZoomControls = _controller != null &&
+        _cameraError == null &&
+        !_initializing &&
+        zoomStops.length >= 2;
+    final zoomBarExtraOffset =
+        hasZoomControls ? (_showZoomSlider ? 98.0 : 52.0) : 0.0;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -613,7 +732,19 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
             Stack(
               fit: StackFit.expand,
               children: [
-                _buildUnstretchedCameraPreview(),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onScaleStart: (_) => _basePinchZoom = _currentZoom,
+                  onScaleUpdate: (details) {
+                    if (_maxZoom <= _minZoom + 0.05) return;
+                    if (details.pointerCount < 2 &&
+                        (details.scale - 1.0).abs() < 0.01) {
+                      return;
+                    }
+                    _setZoomLevel(_basePinchZoom * details.scale);
+                  },
+                  child: _buildUnstretchedCameraPreview(),
+                ),
                 if (_framingGrid)
                   IgnorePointer(
                     child: Container(
@@ -781,7 +912,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
               left: 24,
               right: 24,
               bottom: MediaQuery.paddingOf(context).bottom +
-                  (_isRecordingVoice ? 168 : 116),
+                  (_isRecordingVoice ? 168 : 116) +
+                  zoomBarExtraOffset,
               child: Center(
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -823,7 +955,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
             Positioned(
               left: 24,
               right: 24,
-              bottom: MediaQuery.paddingOf(context).bottom + 116,
+              bottom: MediaQuery.paddingOf(context).bottom +
+                  116 +
+                  zoomBarExtraOffset,
               child: Center(
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -912,6 +1046,26 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
               ],
             ),
           ),
+
+          // Interactive Backbencher Zoom Strip (1x up to 3x-8x hardware limit)
+          if (hasZoomControls)
+            Positioned(
+              left: 20,
+              right: 20,
+              bottom: MediaQuery.paddingOf(context).bottom + 112,
+              child: CameraZoomControls(
+                minZoom: _minZoom,
+                maxZoom: _maxZoom,
+                currentZoom: _currentZoom,
+                zoomStops: zoomStops,
+                showSlider: _showZoomSlider,
+                onToggleSlider: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _showZoomSlider = !_showZoomSlider);
+                },
+                onZoomChanged: _setZoomLevel,
+              ),
+            ),
 
           // Bottom Controls: Last Thumbnail + Shutter + Done/View Folder
           Positioned(
@@ -1112,6 +1266,195 @@ class _GlassCircleButton extends StatelessWidget {
         ),
         child: Icon(icon, color: Colors.white, size: 20),
       ),
+    );
+  }
+}
+
+/// Frosted-glass zoom control bar (presets + fine slider up to 3x–8x) for
+/// snapping distant lecture slides clearly from the back row.
+class CameraZoomControls extends StatelessWidget {
+  const CameraZoomControls({
+    super.key,
+    required this.minZoom,
+    required this.maxZoom,
+    required this.currentZoom,
+    required this.zoomStops,
+    required this.showSlider,
+    required this.onToggleSlider,
+    required this.onZoomChanged,
+  });
+
+  final double minZoom;
+  final double maxZoom;
+  final double currentZoom;
+  final List<double> zoomStops;
+  final bool showSlider;
+  final VoidCallback onToggleSlider;
+  final ValueChanged<double> onZoomChanged;
+
+  double _nearestStop() {
+    if (zoomStops.isEmpty) return currentZoom;
+    var best = zoomStops.first;
+    var bestDist = (currentZoom - best).abs();
+    for (final stop in zoomStops.skip(1)) {
+      final d = (currentZoom - stop).abs();
+      if (d < bestDist) {
+        bestDist = d;
+        best = stop;
+      }
+    }
+    return best;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nearest = _nearestStop();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showSlider && maxZoom > minZoom + 0.05) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.frostedGlassDark,
+              borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  CameraScreen.formatZoomLabel(currentZoom),
+                  style: AppTypography.tabular(
+                    const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 7,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 14,
+                      ),
+                      activeTrackColor: AppColors.indigo,
+                      inactiveTrackColor: Colors.white.withValues(alpha: 0.25),
+                      thumbColor: Colors.white,
+                    ),
+                    child: Slider(
+                      min: minZoom,
+                      max: maxZoom,
+                      value: currentZoom.clamp(minZoom, maxZoom),
+                      onChanged: onZoomChanged,
+                    ),
+                  ),
+                ),
+                Text(
+                  CameraScreen.formatZoomLabel(maxZoom),
+                  style: AppTypography.tabular(
+                    TextStyle(
+                      color: Colors.white.withValues(alpha: 0.65),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppColors.frostedGlassDark,
+              borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final stop in zoomStops) ...[
+                    Builder(
+                      builder: (context) {
+                        final isActive = (stop - nearest).abs() < 0.01;
+                        final label = isActive &&
+                                (currentZoom - stop).abs() >= 0.15
+                            ? CameraScreen.formatZoomLabel(currentZoom)
+                            : CameraScreen.formatZoomLabel(stop);
+                        return GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            onZoomChanged(stop);
+                          },
+                          child: AnimatedContainer(
+                            duration: AppMotion.microInteraction,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? AppColors.indigo
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.pillRadius,
+                              ),
+                            ),
+                            child: Text(
+                              label,
+                              style: AppTypography.tabular(
+                                TextStyle(
+                                  color: isActive
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.78),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: 'Fine Zoom Slider',
+                    child: InkWell(
+                      onTap: onToggleSlider,
+                      borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: showSlider
+                              ? AppColors.indigo.withValues(alpha: 0.85)
+                              : Colors.white.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.tune_rounded,
+                          color: Colors.white,
+                          size: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

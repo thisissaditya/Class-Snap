@@ -75,8 +75,8 @@ class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
 
-  static const String currentVersion = '1.1.0';
-  static const int currentBuild = 2;
+  static const String currentVersion = '1.2.0';
+  static const int currentBuild = 3;
   static const String repoOwner = 'thisissaditya';
   static const String repoName = 'Class-Snap';
 

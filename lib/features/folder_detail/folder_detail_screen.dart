@@ -39,6 +39,118 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
   bool _gridMode = false;
   bool _exportingPdf = false;
   bool _importingPhoto = false;
+  bool _selectionMode = false;
+  bool _deletingSelected = false;
+  final Set<int> _selectedSlideIds = <int>{};
+
+  void _enterSelectionWith(SlideItem slide) {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _selectionMode = true;
+      if (slide.id != null) {
+        _selectedSlideIds.add(slide.id!);
+      }
+    });
+  }
+
+  void _toggleSelectionMode() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectionMode = !_selectionMode;
+      _selectedSlideIds.clear();
+    });
+  }
+
+  void _toggleSlideSelected(SlideItem slide) {
+    final id = slide.id;
+    if (id == null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selectedSlideIds.remove(id)) {
+        _selectedSlideIds.add(id);
+      }
+    });
+  }
+
+  void _toggleSelectAll(List<SlideItem> visibleSlides) {
+    final visibleIds = visibleSlides.map((s) => s.id).whereType<int>().toSet();
+    if (visibleIds.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      final allVisibleSelected =
+          visibleIds.every(_selectedSlideIds.contains);
+      if (allVisibleSelected) {
+        _selectedSlideIds.removeAll(visibleIds);
+      } else {
+        _selectedSlideIds.addAll(visibleIds);
+      }
+    });
+  }
+
+  Future<void> _confirmAndDeleteSelected(List<SlideItem> allSlides) async {
+    if (_deletingSelected) return;
+    final toDelete = allSlides
+        .where((s) => s.id != null && _selectedSlideIds.contains(s.id))
+        .toList();
+    if (toDelete.isEmpty) return;
+
+    final count = toDelete.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete $count ${count == 1 ? 'Slide' : 'Slides'}?'),
+        content: Text(
+          'Permanently removes the selected ${count == 1 ? 'slide image' : '$count slide images'}, attached voice memos, notes, and OCR text from your private vault.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.coral,
+              foregroundColor: Colors.white,
+            ),
+            child: Text('Delete ($count)'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingSelected = true);
+    HapticFeedback.mediumImpact();
+    try {
+      await ref
+          .read(slidesBySubjectProvider(widget.subjectId).notifier)
+          .deleteSlides(toDelete);
+      if (!mounted) return;
+      setState(() {
+        _selectionMode = false;
+        _selectedSlideIds.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Deleted $count ${count == 1 ? 'slide' : 'slides'} and associated content.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not delete selected slides: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deletingSelected = false);
+    }
+  }
 
   Future<void> _importSlidePhoto() async {
     if (_importingPhoto) return;
@@ -164,14 +276,45 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final reduced = AppMotion.reduceMotion(context);
 
-    return Scaffold(
+    final allSlidesList = slidesAsync.valueOrNull ?? const <SlideItem>[];
+    final validSlideIds = allSlidesList.map((s) => s.id).whereType<int>().toSet();
+    final activeSelectedIds = _selectedSlideIds.intersection(validSlideIds);
+    final selectedCount = activeSelectedIds.length;
+    final visibleSlidesForSelection = _filterStatus == null
+        ? allSlidesList
+        : allSlidesList
+            .where((s) => s.revisionStatus == _filterStatus)
+            .toList();
+    final visibleIds =
+        visibleSlidesForSelection.map((s) => s.id).whereType<int>().toSet();
+    final allVisibleSelected =
+        visibleIds.isNotEmpty && visibleIds.every(activeSelectedIds.contains);
+
+    return PopScope(
+      canPop: !_selectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selectionMode) {
+          _toggleSelectionMode();
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
-          onPressed: () => context.pop(),
+          tooltip: _selectionMode ? 'Cancel Selection' : 'Back',
+          icon: Icon(
+            _selectionMode
+                ? Icons.close_rounded
+                : Icons.arrow_back_ios_new_rounded,
+            size: _selectionMode ? 22 : 19,
+          ),
+          onPressed: _selectionMode ? _toggleSelectionMode : () => context.pop(),
         ),
-        title: Row(
+        title: _selectionMode
+            ? Text(
+                '$selectedCount Selected',
+                overflow: TextOverflow.ellipsis,
+              )
+            : Row(
           children: [
             Hero(
               tag: 'subject_icon_${widget.subjectId}',
@@ -199,7 +342,39 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
             ),
           ],
         ),
-        actions: [
+        actions: _selectionMode
+            ? [
+                _FolderActionPill(
+                  icon: allVisibleSelected
+                      ? Icons.deselect_rounded
+                      : Icons.select_all_rounded,
+                  label: allVisibleSelected ? 'Clear' : 'All',
+                  accent: accent,
+                  tooltip: allVisibleSelected
+                      ? 'Clear selection'
+                      : 'Select all slides',
+                  semanticLabel: allVisibleSelected
+                      ? 'Clear slide selection'
+                      : 'Select all visible slides',
+                  showLabel: true,
+                  onTap: visibleIds.isEmpty
+                      ? null
+                      : () => _toggleSelectAll(visibleSlidesForSelection),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: _ViewModePill(
+                    gridMode: _gridMode,
+                    accent: accent,
+                    onToggle: (next) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _gridMode = next);
+                    },
+                  ),
+                ),
+              ]
+            : [
           _FolderActionPill(
             icon: Icons.picture_as_pdf_rounded,
             label: 'PDF',
@@ -255,7 +430,62 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
           ),
         ],
       ),
-      floatingActionButton: SpringTactile(
+      floatingActionButton: _selectionMode
+          ? SpringTactile(
+              onTap: selectedCount == 0 || _deletingSelected
+                  ? null
+                  : () => _confirmAndDeleteSelected(allSlidesList),
+              focusBorderRadius: AppTheme.pillRadius,
+              semanticLabel: 'Delete selected slides',
+              child: FrostedGlassPill(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: selectedCount > 0
+                            ? AppColors.coral
+                            : AppColors.darkTextMuted.withValues(alpha: 0.35),
+                        shape: BoxShape.circle,
+                      ),
+                      child: _deletingSelected
+                          ? const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.delete_outline_rounded,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      selectedCount == 0
+                          ? 'Tap slides to select'
+                          : 'Delete ($selectedCount)',
+                      style: TextStyle(
+                        color: selectedCount > 0
+                            ? AppColors.coral
+                            : (isDark
+                                ? AppColors.darkTextMuted
+                                : AppColors.lightTextMuted),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : SpringTactile(
         onTap: () {
           ref.read(selectedSubjectIdProvider.notifier).state = widget.subjectId;
           context.push('/camera');
@@ -345,24 +575,89 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Text(
-                              '${allSlides.length} ${allSlides.length == 1 ? 'Slide' : 'Slides'}',
-                              style: AppTypography.tabular(
-                                Theme.of(context).textTheme.labelLarge,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                _gridMode
-                                    ? '· Tap a slide to inspect or listen'
-                                    : '· Drag handle to customize study order',
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodyMedium,
+                              child: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 2,
+                                children: [
+                                  Text(
+                                    '${allSlides.length} ${allSlides.length == 1 ? 'Slide' : 'Slides'}',
+                                    style: AppTypography.tabular(
+                                      Theme.of(context).textTheme.labelLarge,
+                                    ),
+                                  ),
+                                  Text(
+                                    _selectionMode
+                                        ? '· Tap slides to select'
+                                        : (_gridMode
+                                            ? '· Hold to select'
+                                            : '· Hold to select · Drag to order'),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            if (allSlides.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              SpringTactile(
+                                onTap: _toggleSelectionMode,
+                                focusBorderRadius: AppTheme.pillRadius,
+                                semanticLabel: _selectionMode
+                                    ? 'Cancel Slide Selection'
+                                    : 'Select Multiple Slides',
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (_selectionMode
+                                            ? AppColors.coral
+                                            : accent)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(
+                                      AppTheme.pillRadius,
+                                    ),
+                                    border: Border.all(
+                                      color: (_selectionMode
+                                              ? AppColors.coral
+                                              : accent)
+                                          .withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _selectionMode
+                                            ? Icons.close_rounded
+                                            : Icons.checklist_rounded,
+                                        size: 14,
+                                        color: _selectionMode
+                                            ? AppColors.coral
+                                            : accent,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        _selectionMode ? 'Cancel' : 'Select',
+                                        style: TextStyle(
+                                          color: _selectionMode
+                                              ? AppColors.coral
+                                              : accent,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 6),
                             SpringTactile(
                               onTap: _importingPhoto ? null : _importSlidePhoto,
                               focusBorderRadius: AppTheme.pillRadius,
@@ -494,14 +789,26 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                                             itemCount: filtered.length,
                                             itemBuilder: (context, idx) {
                                               final slide = filtered[idx];
+                                              final selected = slide.id != null &&
+                                                  activeSelectedIds
+                                                      .contains(slide.id);
                                               return _SlideGridTile(
                                                 slide: slide,
                                                 accent: accent,
                                                 sequenceNumber: idx + 1,
-                                                onTap: () => context.push(
-                                                  '/viewer/${widget.subjectId}',
-                                                  extra: idx,
-                                                ),
+                                                selectionMode: _selectionMode,
+                                                selected: selected,
+                                                onLongPress: () =>
+                                                    _enterSelectionWith(slide),
+                                                onTap: _selectionMode
+                                                    ? () =>
+                                                        _toggleSlideSelected(
+                                                          slide,
+                                                        )
+                                                    : () => context.push(
+                                                          '/viewer/${widget.subjectId}',
+                                                          extra: idx,
+                                                        ),
                                               );
                                             },
                                           );
@@ -520,7 +827,10 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                                         onReorderStart: (_) =>
                                             HapticFeedback.mediumImpact(),
                                         onReorder: (oldIndex, newIndex) {
-                                          if (_filterStatus != null) return;
+                                          if (_filterStatus != null ||
+                                              _selectionMode) {
+                                            return;
+                                          }
                                           HapticFeedback.selectionClick();
                                           ref
                                               .read(
@@ -551,16 +861,27 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                                         },
                                         itemBuilder: (context, idx) {
                                           final slide = filtered[idx];
+                                          final selected = slide.id != null &&
+                                              activeSelectedIds
+                                                  .contains(slide.id);
                                           return _SlideReorderRow(
                                             key: ValueKey(slide.id ?? idx),
                                             slide: slide,
                                             index: idx,
                                             accent: accent,
-                                            canDrag: _filterStatus == null,
-                                            onTap: () => context.push(
-                                              '/viewer/${widget.subjectId}',
-                                              extra: idx,
-                                            ),
+                                            canDrag: _filterStatus == null &&
+                                                !_selectionMode,
+                                            selectionMode: _selectionMode,
+                                            selected: selected,
+                                            onLongPress: () =>
+                                                _enterSelectionWith(slide),
+                                            onTap: _selectionMode
+                                                ? () =>
+                                                    _toggleSlideSelected(slide)
+                                                : () => context.push(
+                                                      '/viewer/${widget.subjectId}',
+                                                      extra: idx,
+                                                    ),
                                           );
                                         },
                                       ),
@@ -574,6 +895,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }
@@ -737,14 +1059,20 @@ class _SlideReorderRow extends StatefulWidget {
     required this.index,
     required this.accent,
     required this.canDrag,
+    required this.selectionMode,
+    required this.selected,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final SlideItem slide;
   final int index;
   final Color accent;
   final bool canDrag;
+  final bool selectionMode;
+  final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   State<_SlideReorderRow> createState() => _SlideReorderRowState();
@@ -764,6 +1092,7 @@ class _SlideReorderRowState extends State<_SlideReorderRow> {
       padding: const EdgeInsets.only(bottom: 10),
       child: SpringTactile(
         onTap: widget.onTap,
+        onLongPress: widget.selectionMode ? null : widget.onLongPress,
         hoverLift: -1.5,
         focusBorderRadius: AppTheme.innerTileRadius,
         onHoverChanged: (h) => setState(() => _hovered = h),
@@ -771,31 +1100,58 @@ class _SlideReorderRowState extends State<_SlideReorderRow> {
           accent: widget.accent,
           borderRadius: AppTheme.innerTileRadius,
           padding: const EdgeInsets.all(12),
-          glowIntensity: isDark ? 0.08 : 0.05,
-          highlighted: _hovered,
+          glowIntensity: widget.selected
+              ? 0.20
+              : (isDark ? 0.08 : 0.05),
+          highlighted: _hovered || widget.selected,
           child: Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: widget.accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                  border:
-                      Border.all(color: widget.accent.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  seq,
-                  style: AppTypography.tabular(
-                    TextStyle(
-                      color: widget.accent,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
+              if (widget.selectionMode)
+                AnimatedContainer(
+                  duration: AppMotion.microInteraction,
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: widget.selected
+                        ? widget.accent
+                        : widget.accent.withValues(alpha: 0.08),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: widget.selected ? widget.accent : muted,
+                      width: 1.8,
+                    ),
+                  ),
+                  child: widget.selected
+                      ? const Icon(
+                          Icons.check_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        )
+                      : null,
+                )
+              else
+                Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: widget.accent.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                    border:
+                        Border.all(color: widget.accent.withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    seq,
+                    style: AppTypography.tabular(
+                      TextStyle(
+                        color: widget.accent,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ),
-              ),
               const SizedBox(width: 12),
               Hero(
                 tag: 'slide_${widget.slide.id ?? widget.index}',
@@ -896,13 +1252,19 @@ class _SlideGridTile extends StatefulWidget {
     required this.slide,
     required this.accent,
     required this.sequenceNumber,
+    required this.selectionMode,
+    required this.selected,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final SlideItem slide;
   final Color accent;
   final int sequenceNumber;
+  final bool selectionMode;
+  final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   State<_SlideGridTile> createState() => _SlideGridTileState();
@@ -919,6 +1281,7 @@ class _SlideGridTileState extends State<_SlideGridTile> {
 
     Widget tile = SpringTactile(
       onTap: widget.onTap,
+      onLongPress: widget.selectionMode ? null : widget.onLongPress,
       hoverLift: -2.0,
       focusBorderRadius: AppTheme.innerTileRadius,
       onHoverChanged: (h) => setState(() => _hovered = h),
@@ -926,8 +1289,10 @@ class _SlideGridTileState extends State<_SlideGridTile> {
         accent: widget.accent,
         borderRadius: AppTheme.innerTileRadius,
         padding: EdgeInsets.zero,
-        highlighted: _hovered,
-        glowIntensity: isDark ? 0.10 : 0.06,
+        highlighted: _hovered || widget.selected,
+        glowIntensity: widget.selected
+            ? 0.22
+            : (isDark ? 0.10 : 0.06),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppTheme.innerTileRadius - 1),
           child: Stack(
@@ -939,6 +1304,12 @@ class _SlideGridTileState extends State<_SlideGridTile> {
                 width: double.infinity,
                 height: double.infinity,
               ),
+              if (widget.selected)
+                IgnorePointer(
+                  child: Container(
+                    color: widget.accent.withValues(alpha: 0.22),
+                  ),
+                ),
               Positioned(
                 top: 8,
                 left: 8,
@@ -963,6 +1334,33 @@ class _SlideGridTileState extends State<_SlideGridTile> {
                   ),
                 ),
               ),
+              if (widget.selectionMode)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: AnimatedContainer(
+                    duration: AppMotion.microInteraction,
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: widget.selected
+                          ? widget.accent
+                          : AppColors.frostedGlassDark,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white,
+                        width: 1.6,
+                      ),
+                    ),
+                    child: widget.selected
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: Colors.white,
+                            size: 15,
+                          )
+                        : null,
+                  ),
+                ),
             ],
           ),
         ),
