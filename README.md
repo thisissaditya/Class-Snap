@@ -6,6 +6,9 @@
   <a href="https://github.com/thisissaditya/Class-Snap/releases/latest">
     <img src="https://img.shields.io/badge/Download-Android%20APK%20%2B%20iOS%20IPA-6366F1?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK and iOS IPA" />
   </a>
+  <a href="https://github.com/thisissaditya/Class-Snap/releases">
+    <img src="https://img.shields.io/github/downloads/thisissaditya/Class-Snap/total?style=for-the-badge&label=Total%20Downloads&color=8B5CF6" alt="Total GitHub Release Downloads" />
+  </a>
   <a href="#download--install-android-apk--ios-iphone">
     <img src="https://img.shields.io/badge/Platforms-Android%20%7C%20iPhone%20iOS%20%7C%20Web-06B6D4?style=for-the-badge&logo=flutter&logoColor=white" alt="Android, iPhone iOS, and Web" />
   </a>
