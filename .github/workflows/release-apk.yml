@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release version tag (e.g. v1.1.0)'
+        description: 'Release version tag (e.g. v1.2.2)'
         required: true
-        default: 'v1.1.0'
+        default: 'v1.2.2'
 
 permissions:
   contents: write
@@ -55,7 +55,28 @@ jobs:
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
+      - name: Configure permanent Android release keystore
+        id: keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "${KEYSTORE_B64}" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing. Configure repo signing secrets so future APKs never conflict."
+            exit 1
+          fi
+          KS_PATH="${RUNNER_TEMP}/class-snap-release.jks"
+          printf '%s' "${KEYSTORE_B64}" | base64 -d > "${KS_PATH}"
+          keytool -list -keystore "${KS_PATH}" -storepass "${KEYSTORE_PASS}" >/dev/null
+          echo "path=${KS_PATH}" >> "$GITHUB_OUTPUT"
+
       - name: Build universal release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: flutter build apk --release
 
       - name: Package APK & SHA-256 checksum
@@ -151,5 +172,3 @@ jobs:
           name: "Class Snap ${{ needs.build-android.outputs.tag }}"
           generate_release_notes: true
           files: dist/Class-Snap-*
-
-            release-artifacts/Class-Snap-*.apk.sha256
