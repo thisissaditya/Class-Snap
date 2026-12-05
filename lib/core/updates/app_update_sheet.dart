@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../features/portability/widgets/portability_sheet.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_typography.dart';
@@ -208,7 +210,7 @@ class _AppUpdateSheetState extends State<AppUpdateSheet> {
                           const SizedBox(height: 8),
                           Text(
                             result.release!.notes,
-                            maxLines: 6,
+                            maxLines: 10,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context)
                                 .textTheme
@@ -219,6 +221,66 @@ class _AppUpdateSheetState extends State<AppUpdateSheet> {
                       ],
                     ),
             ),
+            if (hasUpdate &&
+                (kIsWeb || defaultTargetPlatform == TargetPlatform.android)) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.indigo.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+                  border: Border.all(
+                    color: AppColors.indigo.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.shield_rounded,
+                          size: 16,
+                          color: AppColors.indigo,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Keep Your Data Safe While Updating',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Signed v1.2.2+ releases update in-place cleanly without losing slides or notes. If upgrading from an older v1.0.0–v1.2.1 build gives a package conflict: export Backup (.zip) first, uninstall the old APK, install the new APK, then tap Restore (.zip).',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: muted),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        final navContext = Navigator.of(context).context;
+                        Navigator.of(context).pop();
+                        if (navContext.mounted) {
+                          PortabilitySheet.show(navContext);
+                        }
+                      },
+                      icon: const Icon(Icons.archive_rounded, size: 16),
+                      label: const Text('Backup Vault (.zip) First'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
 
             // Auto-check toggle

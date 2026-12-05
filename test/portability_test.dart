@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:class_snap/core/database/models/note_item.dart';
@@ -21,6 +20,7 @@ import 'package:class_snap/features/portability/services/pdf_export_service.dart
 import 'package:class_snap/features/portability/services/zip_backup_service.dart';
 import 'package:class_snap/features/portability/widgets/portability_sheet.dart';
 import 'package:class_snap/features/timetable/providers/timetable_provider.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -728,6 +728,42 @@ void main() {
       expect(find.text('App Updates'), findsOneWidget);
       expect(find.text('Class Snap v1.0.0 is up to date.'), findsOneWidget);
       expect(find.text('GitHub Releases'), findsOneWidget);
+      expect(find.text('Backup Vault (.zip) First'), findsNothing);
+    });
+
+    testWidgets(
+        'AppUpdateSheet shows ZIP transfer safety prompt on available Android update',
+        (WidgetTester tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AppUpdateSheet(
+              initialResult: UpdateCheckResult(
+                status: UpdateCheckStatus.updateAvailable,
+                message: 'Version 1.3.0 is ready to download.',
+                release: AppReleaseInfo(
+                  version: '1.3.0',
+                  tagName: 'v1.3.0',
+                  title: 'Class Snap v1.3.0',
+                  notes: 'Release signed for seamless in-place updates.',
+                  releasePageUri: AppUpdateService.releasesPageUri,
+                  apkDownloadUri: Uri.parse(
+                    'https://github.com/thisissaditya/Class-Snap/releases/download/v1.3.0/Class-Snap-v1.3.0.apk',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Keep Your Data Safe While Updating'), findsOneWidget);
+      expect(find.text('Backup Vault (.zip) First'), findsOneWidget);
+      expect(find.text('Download (v1.3.0)'), findsOneWidget);
     });
 
     testWidgets(

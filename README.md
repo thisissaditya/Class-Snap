@@ -42,12 +42,12 @@
 
 ### Android APK (Any Device)
 1. Open [**GitHub Releases (Latest)**](https://github.com/thisissaditya/Class-Snap/releases/latest).
-2. Download `Class-Snap-v1.2.1.apk` (universal release APK for `armeabi-v7a`, `arm64-v8a`, and `x86_64`, plus optional `.sha256` verification file).
-3. Allow **Install unknown apps** for your browser or file manager (Android 7.0+ / `minSdk 24`) and install.
+2. Download `Class-Snap-v1.2.2.apk` (universal release-signed APK for `armeabi-v7a`, `arm64-v8a`, and `x86_64`, plus optional `.sha256` verification file).
+3. Allow **Install unknown apps** for your browser or file manager (Android 7.0+ / `minSdk 24`) and install. *(Upgrading from a pre-`v1.2.2` preview? Export **Backup → Export Vault (.zip)** first, uninstall the old preview, install `v1.2.2`, and tap **Restore (.zip)** — from `v1.2.2+` onward, every future update installs smoothly in-place without uninstalling or losing data.)*
 4. On first launch, tap **Allow All Permissions** in the setup sheet (or grant individually) for **Camera**, **Microphone (Voice Notes)**, **Local Storage / Photos**, and **Lecture Notifications**.
 
 ### iPhone / iPad (iOS Variant)
-1. Open [**GitHub Releases (Latest)**](https://github.com/thisissaditya/Class-Snap/releases/latest) and download `Class-Snap-v1.2.1-iOS-unsigned.ipa` to sideload via **AltStore**, **SideStore**, or **Sideloadly**, OR build directly from source on macOS (`ios/` configured for iOS 15.0+ Swift Package Manager):
+1. Open [**GitHub Releases (Latest)**](https://github.com/thisissaditya/Class-Snap/releases/latest) and download `Class-Snap-v1.2.2-iOS-unsigned.ipa` to sideload via **AltStore**, **SideStore**, or **Sideloadly**, OR build directly from source on macOS (`ios/` configured for iOS 15.0+ Swift Package Manager):
    ```bash
    flutter config --enable-swift-package-manager
    flutter pub get
