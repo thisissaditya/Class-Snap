@@ -51,9 +51,14 @@ class VoiceAudioService {
     await recorder.start(
       const RecordConfig(
         encoder: AudioEncoder.aacLc,
-        bitRate: 64000,
+        bitRate: 96000,
         sampleRate: 44100,
         numChannels: 1,
+        androidConfig: AndroidRecordConfig(
+          useLegacy: true,
+          manageBluetooth: false,
+          audioSource: AndroidAudioSource.mic,
+        ),
         iosConfig: IosRecordConfig(),
       ),
       path: target.absPath,

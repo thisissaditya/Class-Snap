@@ -239,6 +239,9 @@ class _VoiceNoteBarState extends State<VoiceNoteBar> {
         }
       }
 
+      if (_player.processingState == ProcessingState.completed) {
+        await _player.seek(Duration.zero);
+      }
       await _player.setVolume(1.0);
       unawaited(
         _player.play().catchError((Object err) {
