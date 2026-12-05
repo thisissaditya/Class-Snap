@@ -634,6 +634,7 @@ void main() {
       expect(find.text('Backup'), findsOneWidget);
       expect(find.text('Timetable'), findsOneWidget);
       expect(find.text('Access'), findsOneWidget);
+      expect(find.text('Updates'), findsOneWidget);
       expect(find.text('Offline vault · On-device RAG'), findsNothing);
       await tester.tap(find.text('Backup'));
       await tester.pumpAndSettle();
@@ -686,6 +687,26 @@ void main() {
       expect(find.text('Offline · ₹0 Local RAG'), findsNothing);
       expect(find.text('Your lecture vault is empty'), findsOneWidget);
       expect(find.text('Restore Backup (.zip)'), findsOneWidget);
+      expect(find.text('Updates'), findsOneWidget);
+
+      AppUpdateService.instance.latestResult.value = UpdateCheckResult(
+        status: UpdateCheckStatus.updateAvailable,
+        message: 'Version 1.3.0 is ready to download.',
+        release: AppReleaseInfo(
+          version: '1.3.0',
+          tagName: 'v1.3.0',
+          title: 'Class Snap v1.3.0',
+          notes: 'New update ready.',
+          releasePageUri: AppUpdateService.releasesPageUri,
+        ),
+      );
+      addTearDown(() => AppUpdateService.instance.latestResult.value = null);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Class Snap v1.3.0 available · Tap to update'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('AppUpdateSheet renders safely with Release status',

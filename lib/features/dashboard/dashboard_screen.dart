@@ -34,11 +34,26 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+class _DashboardScreenState extends ConsumerState<DashboardScreen>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _runPostFrameSetup());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkUpdatesQuietly(fromResume: true);
+    }
   }
 
   Future<void> _runPostFrameSetup() async {
@@ -55,10 +70,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
   }
 
-  Future<void> _checkUpdatesQuietly() async {
+  Future<void> _checkUpdatesQuietly({bool fromResume = false}) async {
     final bindingName = WidgetsBinding.instance.runtimeType.toString();
     if (bindingName.contains('Test')) return;
-    final res = await AppUpdateService.instance.checkOncePerSession();
+    final res = await AppUpdateService.instance.checkOncePerSession(
+      forceOnResume: fromResume,
+    );
     if (!mounted || res == null || !res.hasUpdate) return;
     await AppUpdateSheet.show(context, initialResult: res);
   }
@@ -229,6 +246,95 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               ),
                             ),
 
+                            // Reactive Live In-App Update Banner (if newer GitHub release found)
+                            SliverToBoxAdapter(
+                              child: ValueListenableBuilder<UpdateCheckResult?>(
+                                valueListenable:
+                                    AppUpdateService.instance.latestResult,
+                                builder: (context, updateRes, _) {
+                                  if (updateRes == null ||
+                                      !updateRes.hasUpdate ||
+                                      updateRes.release == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final rel = updateRes.release!;
+                                  final bannerColor = rel.requiredUpdate
+                                      ? AppColors.coral
+                                      : AppColors.amber;
+                                  return Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      0,
+                                      20,
+                                      14,
+                                    ),
+                                    child: SpringTactile(
+                                      onTap: () => AppUpdateSheet.show(
+                                        context,
+                                        initialResult: updateRes,
+                                      ),
+                                      focusBorderRadius:
+                                          AppTheme.innerTileRadius,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: bannerColor.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            AppTheme.innerTileRadius,
+                                          ),
+                                          border: Border.all(
+                                            color: bannerColor.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.system_update_rounded,
+                                              color: bannerColor,
+                                              size: 18,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                'Class Snap ${rel.tagName} available · Tap to update',
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: isDark
+                                                      ? AppColors
+                                                          .darkTextPrimary
+                                                      : AppColors
+                                                          .lightTextPrimary,
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              'Update',
+                                              style: TextStyle(
+                                                color: bannerColor,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+
                             // Asymmetric Hero Bento Spotlight + Vault Stats
                             if (activeSubject != null)
                               SliverToBoxAdapter(
@@ -307,6 +413,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                               ),
                                               onOpenPermissions: () =>
                                                   PermissionsSheet.show(context),
+                                              onOpenUpdates: () =>
+                                                  AppUpdateSheet.show(context),
                                             ),
                                           ],
                                         ),
@@ -419,6 +527,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                               ),
                                               label: const Text(
                                                 'Permissions',
+                                              ),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed: () =>
+                                                  AppUpdateSheet.show(
+                                                context,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.system_update_rounded,
+                                                size: 17,
+                                              ),
+                                              label: const Text(
+                                                'Updates',
                                               ),
                                             ),
                                           ],
@@ -1701,6 +1822,7 @@ class _CompactVaultStrip extends StatelessWidget {
     required this.onOpenTimetable,
     required this.onOpenPortability,
     required this.onOpenPermissions,
+    required this.onOpenUpdates,
   });
 
   final int subjectCount;
@@ -1709,6 +1831,7 @@ class _CompactVaultStrip extends StatelessWidget {
   final VoidCallback onOpenTimetable;
   final VoidCallback onOpenPortability;
   final VoidCallback onOpenPermissions;
+  final VoidCallback onOpenUpdates;
 
   @override
   Widget build(BuildContext context) {
@@ -1794,6 +1917,26 @@ class _CompactVaultStrip extends StatelessWidget {
                     'Access',
                     style: TextStyle(
                       color: AppColors.indigo,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              SpringTactile(
+                onTap: onOpenUpdates,
+                focusBorderRadius: AppTheme.pillRadius,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.cyan.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                  ),
+                  child: const Text(
+                    'Updates',
+                    style: TextStyle(
+                      color: AppColors.cyan,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),

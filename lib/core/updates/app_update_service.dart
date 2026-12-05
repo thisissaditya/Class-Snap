@@ -75,8 +75,8 @@ class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
 
-  static const String currentVersion = '1.2.0';
-  static const int currentBuild = 3;
+  static const String currentVersion = '1.2.1';
+  static const int currentBuild = 4;
   static const String repoOwner = 'thisissaditya';
   static const String repoName = 'Class-Snap';
 
@@ -88,9 +88,16 @@ class AppUpdateService {
   );
 
   static const String _autoCheckPrefKey = 'class_snap_auto_update_check';
+  static const Duration _autoCheckCooldown = Duration(minutes: 2);
   static const FlutterSecureStorage _prefs = FlutterSecureStorage();
-  bool _sessionAutoCheckCompleted = false;
+  DateTime? _lastAutoCheckAt;
+  bool _autoCheckInFlight = false;
+  String? _lastPromptedTag;
   bool _webAutoCheckEnabled = true;
+
+  /// Reactive latest update state observed by Dashboard banner & chips.
+  final ValueNotifier<UpdateCheckResult?> latestResult =
+      ValueNotifier<UpdateCheckResult?>(null);
 
   /// Normalizes a version string such as `v1.2.3+4` -> `[1, 2, 3]`.
   static List<int> parseSemverParts(String raw) {
@@ -236,14 +243,46 @@ class AppUpdateService {
     } catch (_) {}
   }
 
-  /// Queries GitHub Releases once per app session if auto-check is enabled.
-  /// Returns `null` when skipped or offline so startup stays silent offline.
-  Future<UpdateCheckResult?> checkOncePerSession() async {
-    if (_sessionAutoCheckCompleted) return null;
-    _sessionAutoCheckCompleted = true;
+  /// Queries GitHub Releases cleanly on startup and when returning from background.
+  ///
+  /// Uses a short 2-minute cooldown between online checks (and retries immediately
+  /// if the prior attempt failed offline), and marks a tag prompted so the
+  /// modal sheet auto-opens once per newly discovered release while keeping
+  /// [latestResult] live for the persistent Dashboard update pill.
+  Future<UpdateCheckResult?> checkOncePerSession({
+    bool forceOnResume = false,
+  }) async {
+    if (_autoCheckInFlight) return null;
     if (!await isAutoCheckEnabled()) return null;
-    final res = await checkForUpdates();
-    return res.hasUpdate ? res : null;
+
+    final now = DateTime.now();
+    final prev = latestResult.value;
+    final cooldownElapsed = _lastAutoCheckAt == null ||
+        now.difference(_lastAutoCheckAt!) >= _autoCheckCooldown ||
+        (prev != null &&
+            prev.status == UpdateCheckStatus.offlineOrUnavailable);
+
+    if (!forceOnResume && _lastAutoCheckAt != null && !cooldownElapsed) {
+      return null;
+    }
+    if (forceOnResume && !cooldownElapsed) {
+      return null;
+    }
+
+    _autoCheckInFlight = true;
+    try {
+      final res = await checkForUpdates();
+      _lastAutoCheckAt = DateTime.now();
+      if (!res.hasUpdate) return null;
+      final tag = res.release?.tagName;
+      if (tag != null && tag == _lastPromptedTag) {
+        return null;
+      }
+      _lastPromptedTag = tag;
+      return res;
+    } finally {
+      _autoCheckInFlight = false;
+    }
   }
 
   /// Fetches the latest published GitHub Release without crashing offline.
@@ -286,14 +325,16 @@ class AppUpdateService {
       final release = parseGitHubReleaseJson(decoded);
       final cmp = compareSemver(release.version, currentVersion);
       if (cmp <= 0) {
-        return UpdateCheckResult(
+        final upToDate = UpdateCheckResult(
           status: UpdateCheckStatus.upToDate,
           message: 'Class Snap v$currentVersion is up to date.',
           release: release,
         );
+        latestResult.value = upToDate;
+        return upToDate;
       }
 
-      return UpdateCheckResult(
+      final available = UpdateCheckResult(
         status: release.requiredUpdate
             ? UpdateCheckStatus.updateRequired
             : UpdateCheckStatus.updateAvailable,
@@ -302,6 +343,8 @@ class AppUpdateService {
             : 'Version ${release.version} is ready to download.',
         release: release,
       );
+      latestResult.value = available;
+      return available;
     } catch (_) {
       return const UpdateCheckResult(
         status: UpdateCheckStatus.offlineOrUnavailable,
