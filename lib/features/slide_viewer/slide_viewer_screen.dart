@@ -355,34 +355,66 @@ class _SlideViewerScreenState extends ConsumerState<SlideViewerScreen> {
   Future<void> _editTopicDialog(BuildContext context, SlideItem slide) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final controller = TextEditingController(text: slide.topicLabel);
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: bg,
-        title: const Text('Topic Title'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'e.g. Deadlock Prevention'),
+    final topicController = TextEditingController(text: slide.topicLabel);
+    final noteController = TextEditingController(text: slide.noteText);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: bg,
+          title: const Text('Edit Slide Topic & Note'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: topicController,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Topic Title',
+                    hintText: 'e.g. Deadlock Prevention',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteController,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'Study Hint / Sticky Note',
+                    hintText: 'Key formula or professor emphasis...',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await ref
+                    .read(slidesBySubjectProvider(widget.subjectId).notifier)
+                    .updateTopicAndNote(
+                      slide,
+                      topicLabel: topicController.text,
+                      noteText: noteController.text,
+                    );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              ref
-                  .read(slidesBySubjectProvider(widget.subjectId).notifier)
-                  .updateTopicLabel(slide, controller.text);
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      topicController.dispose();
+      noteController.dispose();
+    }
   }
 
   Future<void> _confirmDelete(BuildContext context, SlideItem slide) async {

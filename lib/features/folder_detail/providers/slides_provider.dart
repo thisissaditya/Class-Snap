@@ -57,7 +57,7 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
       _syncWebStats();
       return;
     }
-    state = AsyncData(await DbHelper.instance.getSlidesForSubject(arg));
+    state = await AsyncValue.guard(() => DbHelper.instance.getSlidesForSubject(arg));
   }
 
   /// Saves a captured JPEG to `app_vault/subjects/sub_{id}/slides/` and appends
@@ -72,6 +72,47 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
       SlideItem(
         subjectId: arg,
         topicLabel: topicLabel,
+        imageRelPath: relPath,
+        sortOrder: nextOrder,
+        capturedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await refresh();
+    ref.invalidate(subjectsProvider);
+    OcrQueueService.instance.enqueueSlide(inserted, onIndexed: refresh);
+    return inserted;
+  }
+
+  /// Imports image bytes seamlessly across Android, iOS (app_vault/ file + OCR),
+  /// and Web (inline `data:image/...` URI).
+  Future<SlideItem> addImportedImageBytes(
+    Uint8List bytes, {
+    String? fileName,
+    String topicLabel = '',
+  }) async {
+    if (kIsWeb) {
+      return addWebImageBytes(
+        bytes,
+        fileName: fileName,
+        topicLabel: topicLabel,
+      );
+    }
+    final ext = (fileName != null && fileName.contains('.'))
+        ? fileName.split('.').last
+        : 'jpg';
+    final cleanLabel = topicLabel.isNotEmpty
+        ? topicLabel
+        : (fileName ?? '').replaceAll(RegExp(r'\.[^.]+$'), '').trim();
+    final relPath = await LocalFileService.instance.saveSlideBytes(
+      subjectId: arg,
+      bytes: bytes,
+      extension: ext,
+    );
+    final nextOrder = await DbHelper.instance.getNextSortOrder(arg);
+    final inserted = await DbHelper.instance.insertSlide(
+      SlideItem(
+        subjectId: arg,
+        topicLabel: cleanLabel,
         imageRelPath: relPath,
         sortOrder: nextOrder,
         capturedAt: DateTime.now().millisecondsSinceEpoch,
@@ -171,6 +212,25 @@ class SlidesBySubjectNotifier extends FamilyAsyncNotifier<List<SlideItem>, int> 
       return;
     }
     await DbHelper.instance.updateSlide(slide.copyWith(noteText: noteText.trim()));
+    await refresh();
+  }
+
+  Future<void> updateTopicAndNote(
+    SlideItem slide, {
+    required String topicLabel,
+    required String noteText,
+  }) async {
+    final updated = slide.copyWith(
+      topicLabel: topicLabel.trim(),
+      noteText: noteText.trim(),
+    );
+    if (kIsWeb) {
+      final idx = _webSlides.indexWhere((s) => s.id == slide.id);
+      if (idx != -1) _webSlides[idx] = updated;
+      await refresh();
+      return;
+    }
+    await DbHelper.instance.updateSlide(updated);
     await refresh();
   }
 

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/database/models/subject.dart';
 import '../../core/database/models/timetable_slot.dart';
+import '../../core/notifications/notification_service.dart';
+import '../../core/permissions/permission_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_states.dart';
@@ -23,11 +25,57 @@ class TimetableScreen extends ConsumerStatefulWidget {
 
 class _TimetableScreenState extends ConsumerState<TimetableScreen> {
   late int _selectedDay;
+  bool _remindersEnabled = true;
 
   @override
   void initState() {
     super.initState();
     _selectedDay = DateTime.now().weekday;
+    _loadReminderPref();
+  }
+
+  Future<void> _loadReminderPref() async {
+    final enabled = await NotificationService.instance.areRemindersEnabled();
+    if (!mounted) return;
+    setState(() => _remindersEnabled = enabled);
+  }
+
+  Future<void> _toggleReminders(bool next) async {
+    HapticFeedback.selectionClick();
+    if (next) {
+      final granted =
+          await PermissionService.instance.ensureNotificationPermission();
+      if (!granted) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Enable Notifications permission to receive class reminders.',
+            ),
+            action: SnackBarAction(
+              label: 'Settings',
+              onPressed: () =>
+                  PermissionService.instance.openSystemSettings(),
+            ),
+          ),
+        );
+        return;
+      }
+    }
+    await NotificationService.instance.setRemindersEnabled(next);
+    await ref.read(timetableProvider.notifier).refreshReminders();
+    if (!mounted) return;
+    setState(() => _remindersEnabled = next);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          next
+              ? 'Lecture alerts enabled (5 min before class).'
+              : 'Lecture alerts paused.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _showAddSlotSheet(List<Subject> subjects) async {
@@ -43,6 +91,7 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
     var start = const TimeOfDay(hour: 10, minute: 0);
     var end = const TimeOfDay(hour: 11, minute: 0);
     String? errorMsg;
+    var saving = false;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -173,25 +222,52 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
                               BorderRadius.circular(AppTheme.pillRadius),
                         ),
                       ),
-                      onPressed: () async {
-                        final sMins = start.hour * 60 + start.minute;
-                        final eMins = end.hour * 60 + end.minute;
-                        if (eMins <= sMins) {
-                          setModalState(
-                            () => errorMsg = 'End time must be after start time.',
-                          );
-                          return;
-                        }
-                        await ref.read(timetableProvider.notifier).addSlot(
-                              subjectId: subjectId,
-                              dayOfWeek: day,
-                              startMinutes: sMins,
-                              endMinutes: eMins,
-                            );
-                        if (mounted) setState(() => _selectedDay = day);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      },
-                      child: const Text('Save Class Slot'),
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              final sMins = start.hour * 60 + start.minute;
+                              final eMins = end.hour * 60 + end.minute;
+                              if (eMins <= sMins) {
+                                setModalState(
+                                  () => errorMsg =
+                                      'End time must be after start time.',
+                                );
+                                return;
+                              }
+                              setModalState(() {
+                                saving = true;
+                                errorMsg = null;
+                              });
+                              try {
+                                await ref
+                                    .read(timetableProvider.notifier)
+                                    .addSlot(
+                                      subjectId: subjectId,
+                                      dayOfWeek: day,
+                                      startMinutes: sMins,
+                                      endMinutes: eMins,
+                                    );
+                                if (mounted) setState(() => _selectedDay = day);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } catch (e) {
+                                if (ctx.mounted) {
+                                  setModalState(() {
+                                    saving = false;
+                                    errorMsg = 'Could not save slot: $e';
+                                  });
+                                }
+                              }
+                            },
+                      child: saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Save Class Slot'),
                     ),
                   ),
                 ],
@@ -346,6 +422,24 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                               ),
+                            ),
+                          ),
+                        )
+                      else
+                        Tooltip(
+                          message: _remindersEnabled
+                              ? 'Lecture alerts on (5 min before)'
+                              : 'Enable lecture alerts',
+                          child: IconButton(
+                            onPressed: () =>
+                                _toggleReminders(!_remindersEnabled),
+                            icon: Icon(
+                              _remindersEnabled
+                                  ? Icons.notifications_active_rounded
+                                  : Icons.notifications_off_outlined,
+                              color: _remindersEnabled
+                                  ? AppColors.indigo
+                                  : muted,
                             ),
                           ),
                         ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,6 +15,7 @@ class AppReleaseInfo {
     required this.notes,
     required this.releasePageUri,
     this.apkDownloadUri,
+    this.ipaDownloadUri,
     this.minSupportedVersion,
     this.requiredUpdate = false,
     this.billingAvailable = false,
@@ -25,11 +27,17 @@ class AppReleaseInfo {
   final String notes;
   final Uri releasePageUri;
   final Uri? apkDownloadUri;
+  final Uri? ipaDownloadUri;
   final String? minSupportedVersion;
   final bool requiredUpdate;
   final bool billingAvailable;
 
-  Uri get preferredActionUri => apkDownloadUri ?? releasePageUri;
+  Uri get preferredActionUri {
+    if (!kIsWeb && Platform.isIOS) {
+      return ipaDownloadUri ?? releasePageUri;
+    }
+    return apkDownloadUri ?? releasePageUri;
+  }
 }
 
 enum UpdateCheckStatus {
@@ -67,8 +75,8 @@ class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
 
-  static const String currentVersion = '1.0.0';
-  static const int currentBuild = 1;
+  static const String currentVersion = '1.1.0';
+  static const int currentBuild = 2;
   static const String repoOwner = 'thisissaditya';
   static const String repoName = 'Class-Snap';
 
@@ -164,17 +172,20 @@ class AppUpdateService {
         isAllowedReleaseUri(parsedHtml) ? parsedHtml! : releasesPageUri;
 
     Uri? apkUri;
+    Uri? ipaUri;
     final assets = json['assets'];
     if (assets is List) {
       for (final asset in assets) {
         if (asset is! Map) continue;
-        final name = (asset['name'] as String?) ?? '';
+        final name = ((asset['name'] as String?) ?? '').toLowerCase();
         final urlStr = (asset['browser_download_url'] as String?)?.trim();
-        if (!name.toLowerCase().endsWith('.apk') || urlStr == null) continue;
+        if (urlStr == null) continue;
         final parsed = Uri.tryParse(urlStr);
-        if (isAllowedReleaseUri(parsed)) {
+        if (!isAllowedReleaseUri(parsed)) continue;
+        if (name.endsWith('.apk') && apkUri == null) {
           apkUri = parsed;
-          break;
+        } else if (name.endsWith('.ipa') && ipaUri == null) {
+          ipaUri = parsed;
         }
       }
     }
@@ -194,6 +205,7 @@ class AppUpdateService {
       notes: cleanReleaseNotes(body),
       releasePageUri: releasePageUri,
       apkDownloadUri: apkUri,
+      ipaDownloadUri: ipaUri,
       minSupportedVersion: minVersion,
       requiredUpdate: forceFlag || belowMinimum,
       billingAvailable: billingAvailable,

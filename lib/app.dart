@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'core/theme/app_motion.dart';
 import 'core/theme/app_theme.dart';
@@ -126,12 +131,58 @@ CustomTransitionPage<void> _fadeSlidePage({
 
 final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.dark);
 
-class ClassSnapApp extends ConsumerWidget {
+class ClassSnapApp extends ConsumerStatefulWidget {
   const ClassSnapApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ClassSnapApp> createState() => _ClassSnapAppState();
+}
+
+class _ClassSnapAppState extends ConsumerState<ClassSnapApp> {
+  static const _themeKey = 'class_snap_theme_mode';
+  static const _prefs = FlutterSecureStorage();
+
+  bool get _isMobileNative {
+    if (kIsWeb) return false;
+    final bindingName = WidgetsBinding.instance.runtimeType.toString();
+    if (bindingName.contains('Test')) return false;
+    return Platform.isAndroid || Platform.isIOS;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isMobileNative) {
+      unawaited(_restoreSavedTheme());
+    }
+  }
+
+  Future<void> _restoreSavedTheme() async {
+    try {
+      final raw = await _prefs.read(key: _themeKey);
+      if (!mounted || raw == null) return;
+      final restored = raw == 'light' ? ThemeMode.light : ThemeMode.dark;
+      ref.read(themeModeProvider.notifier).state = restored;
+    } catch (_) {}
+  }
+
+  Future<void> _persistTheme(ThemeMode mode) async {
+    if (!_isMobileNative) return;
+    try {
+      await _prefs.write(
+        key: _themeKey,
+        value: mode == ThemeMode.light ? 'light' : 'dark',
+      );
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
+    ref.listen<ThemeMode>(themeModeProvider, (_, next) {
+      unawaited(_persistTheme(next));
+    });
+
     return MaterialApp.router(
       title: 'Class Snap',
       debugShowCheckedModeBanner: false,

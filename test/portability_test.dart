@@ -7,6 +7,7 @@ import 'package:class_snap/core/database/models/note_item.dart';
 import 'package:class_snap/core/database/models/slide_item.dart';
 import 'package:class_snap/core/database/models/subject.dart';
 import 'package:class_snap/core/database/models/timetable_slot.dart';
+import 'package:class_snap/core/permissions/permissions_sheet.dart';
 import 'package:class_snap/core/updates/app_update_service.dart';
 import 'package:class_snap/core/updates/app_update_sheet.dart';
 import 'package:class_snap/features/assistant/providers/assistant_provider.dart';
@@ -439,6 +440,11 @@ void main() {
                 'browser_download_url':
                     'https://github.com/thisissaditya/Class-Snap/releases/download/v1.2.0/Class-Snap-v1.2.0.apk',
               },
+              {
+                'name': 'Class-Snap-v1.2.0-iOS-unsigned.ipa',
+                'browser_download_url':
+                    'https://github.com/thisissaditya/Class-Snap/releases/download/v1.2.0/Class-Snap-v1.2.0-iOS-unsigned.ipa',
+              },
             ],
           }),
           200,
@@ -453,6 +459,10 @@ void main() {
       expect(
         requiredRes.release?.apkDownloadUri.toString(),
         contains('Class-Snap-v1.2.0.apk'),
+      );
+      expect(
+        requiredRes.release?.ipaDownloadUri.toString(),
+        contains('Class-Snap-v1.2.0-iOS-unsigned.ipa'),
       );
 
       final notFoundClient = MockClient((_) async => http.Response('{}', 404));
@@ -583,12 +593,34 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(find.text('Backup'), findsOneWidget);
+      expect(find.text('Timetable'), findsOneWidget);
+      expect(find.text('Access'), findsOneWidget);
       expect(find.text('Offline vault · On-device RAG'), findsNothing);
       await tester.tap(find.text('Backup'));
       await tester.pumpAndSettle();
 
       expect(find.text('Portability & Offline Backup'), findsOneWidget);
       expect(find.textContaining('Check App Updates'), findsOneWidget);
+    });
+
+    testWidgets('PermissionsSheet renders camera, mic, storage & alert controls',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PermissionsSheet(isFirstLaunchPrompt: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('App Permissions Setup'), findsOneWidget);
+      expect(find.text('Camera Access'), findsOneWidget);
+      expect(find.text('Microphone (Voice Access)'), findsOneWidget);
+      expect(find.text('Local Storage & Photos'), findsOneWidget);
+      expect(find.text('Notifications'), findsOneWidget);
+      expect(find.text('All Permissions Ready'), findsOneWidget);
+      expect(find.text('Test Alert'), findsOneWidget);
     });
 
     testWidgets('Empty Dashboard starts clean with Restore Backup CTA',

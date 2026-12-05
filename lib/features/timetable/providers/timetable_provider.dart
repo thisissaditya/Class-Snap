@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/db_helper.dart';
 import '../../../core/database/models/timetable_slot.dart';
+import '../../../core/notifications/notification_service.dart';
+import '../../dashboard/providers/subjects_provider.dart';
 
 /// Reactive weekly timetable slots (SQLite on mobile, session memory on Web).
 final timetableProvider =
@@ -29,6 +33,17 @@ class TimetableNotifier extends AsyncNotifier<List<TimetableSlot>> {
       return List<TimetableSlot>.from(_webSlots);
     }
     return DbHelper.instance.getTimetableSlots();
+  }
+
+  void _syncNotifications(List<TimetableSlot> slots) {
+    if (kIsWeb) return;
+    final subjects = ref.read(subjectsProvider).valueOrNull ?? const [];
+    unawaited(
+      NotificationService.instance.syncTimetableReminders(
+        slots: slots,
+        subjects: subjects,
+      ),
+    );
   }
 
   void replaceWebSlots(List<TimetableSlot> next) {
@@ -76,7 +91,9 @@ class TimetableNotifier extends AsyncNotifier<List<TimetableSlot>> {
         endMinutes: endMinutes,
       ),
     );
-    state = AsyncData(await DbHelper.instance.getTimetableSlots());
+    final next = await DbHelper.instance.getTimetableSlots();
+    state = AsyncData(next);
+    _syncNotifications(next);
   }
 
   Future<void> deleteSlot(int id) async {
@@ -86,6 +103,13 @@ class TimetableNotifier extends AsyncNotifier<List<TimetableSlot>> {
       return;
     }
     await DbHelper.instance.deleteTimetableSlot(id);
-    state = AsyncData(await DbHelper.instance.getTimetableSlots());
+    final next = await DbHelper.instance.getTimetableSlots();
+    state = AsyncData(next);
+    _syncNotifications(next);
+  }
+
+  Future<void> refreshReminders() async {
+    final slots = state.valueOrNull ?? await future;
+    _syncNotifications(slots);
   }
 }

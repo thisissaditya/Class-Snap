@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -65,6 +66,34 @@ class LocalFileService {
     final relPath = p.posix.join('subjects', 'sub_$subjectId', 'slides', fileName);
     final destFile = File(p.join(vault.path, 'subjects', 'sub_$subjectId', 'slides', fileName));
     await sourceFile.copy(destFile.path);
+    return relPath;
+  }
+
+  /// Writes picked image [bytes] directly into `app_vault/subjects/sub_{subjectId}/slides/`
+  /// so imported gallery/Files images work identically to camera shots offline.
+  Future<String> saveSlideBytes({
+    required int subjectId,
+    required Uint8List bytes,
+    String extension = 'jpg',
+  }) async {
+    final safeExt = switch (extension.toLowerCase().replaceAll('.', '')) {
+      'png' => 'png',
+      'webp' => 'webp',
+      'jpeg' || 'jpg' => 'jpg',
+      'heic' => 'heic',
+      _ => 'jpg',
+    };
+    final vault = await vaultDirectory;
+    final relDir = p.join('subjects', 'sub_$subjectId', 'slides');
+    final absDir = Directory(p.join(vault.path, relDir));
+    if (!await absDir.exists()) {
+      await absDir.create(recursive: true);
+    }
+
+    final fileName = 'slide_${_uuid.v4()}.$safeExt';
+    final relPath = p.posix.join('subjects', 'sub_$subjectId', 'slides', fileName);
+    final destFile = File(p.join(vault.path, 'subjects', 'sub_$subjectId', 'slides', fileName));
+    await destFile.writeAsBytes(bytes, flush: true);
     return relPath;
   }
 

@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import 'package:record/record.dart';
 import '../../core/database/models/slide_item.dart';
 import '../../core/media/voice_audio_service.dart';
+import '../../core/permissions/permission_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
@@ -33,15 +34,19 @@ class CameraScreen extends ConsumerStatefulWidget {
   ConsumerState<CameraScreen> createState() => _CameraScreenState();
 }
 
-class _CameraScreenState extends ConsumerState<CameraScreen> {
+class _CameraScreenState extends ConsumerState<CameraScreen>
+    with WidgetsBindingObserver {
   static const Duration _maxVoiceDuration = Duration(minutes: 5);
   static const int _burstShotsPerTap = 3;
   static const Duration _burstInterval = Duration(milliseconds: 420);
 
   CameraController? _controller;
+  List<CameraDescription> _cameras = const [];
+  int _selectedCameraIndex = 0;
   final AudioRecorder _recorder = AudioRecorder();
 
   bool _initializing = true;
+  bool _permissionDenied = false;
   String? _cameraError;
   bool _flashOn = false;
   bool _framingGrid = false;
@@ -61,16 +66,46 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initCamera();
   }
 
-  Future<void> _initCamera() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = _controller;
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      if (controller != null && controller.value.isInitialized) {
+        _controller = null;
+        unawaited(controller.dispose());
+      }
+    } else if (state == AppLifecycleState.resumed &&
+        _controller == null &&
+        !_initializing) {
+      unawaited(_initCamera());
+    }
+  }
+
+  Future<void> _initCamera({int? cameraIndexOverride}) async {
     setState(() {
       _initializing = true;
+      _permissionDenied = false;
       _cameraError = null;
     });
 
     try {
+      final hasCameraPerm =
+          await PermissionService.instance.ensureCameraPermission();
+      if (!hasCameraPerm) {
+        if (!mounted) return;
+        setState(() {
+          _initializing = false;
+          _permissionDenied = true;
+          _cameraError =
+              'Camera access is needed to snap lecture slides.\nGrant permission or import a photo below.';
+        });
+        return;
+      }
+
       // On web, availableCameras triggers browser permission; timeout protects
       // against hangs (e.g. browser trying to connect to a paired phone).
       final cameras = await availableCameras().timeout(
@@ -82,24 +117,24 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         if (!mounted) return;
         setState(() {
           _initializing = false;
+          _cameras = const [];
           _cameraError = kIsWeb
-              ? 'Camera timed out or none found.\nTry selecting your laptop webcam instead of a phone.\nTap Retry below.'
+              ? 'Camera timed out or none found.\nTry selecting your laptop webcam or tap Import Photo.'
               : 'No photo camera detected on this device.';
         });
         return;
       }
 
-      // On web, prefer front-facing (laptop webcam) to avoid paired-phone
-      // selection dialog that hangs. On mobile, prefer back camera for slides.
-      final preferred = kIsWeb
-          ? cameras.firstWhere(
-              (c) => c.lensDirection == CameraLensDirection.front,
-              orElse: () => cameras.first,
-            )
-          : cameras.firstWhere(
-              (c) => c.lensDirection == CameraLensDirection.back,
-              orElse: () => cameras.first,
-            );
+      _cameras = cameras;
+      var targetIdx = cameraIndexOverride ?? _selectedCameraIndex;
+      if (cameraIndexOverride == null) {
+        final desiredDir =
+            kIsWeb ? CameraLensDirection.front : CameraLensDirection.back;
+        final foundIdx = cameras.indexWhere((c) => c.lensDirection == desiredDir);
+        targetIdx = foundIdx >= 0 ? foundIdx : 0;
+      }
+      _selectedCameraIndex = targetIdx.clamp(0, cameras.length - 1);
+      final preferred = cameras[_selectedCameraIndex];
 
       final controller = CameraController(
         preferred,
@@ -121,13 +156,14 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       setState(() {
         _controller = controller;
         _initializing = false;
+        _flashOn = false;
       });
     } on TimeoutException {
       if (!mounted) return;
       setState(() {
         _initializing = false;
         _cameraError =
-            'Camera connection timed out.\nMake sure to select your laptop webcam (not a phone).\nTap Retry below.';
+            'Camera connection timed out.\nTap Retry Camera or Import Photo below.';
       });
     } catch (e) {
       if (!mounted) return;
@@ -138,8 +174,19 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     }
   }
 
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2 || _initializing) return;
+    HapticFeedback.selectionClick();
+    final old = _controller;
+    _controller = null;
+    await old?.dispose();
+    final nextIdx = (_selectedCameraIndex + 1) % _cameras.length;
+    await _initCamera(cameraIndexOverride: nextIdx);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _voiceTimer?.cancel();
     _recorder.dispose();
     _controller?.dispose();
@@ -252,23 +299,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       return;
     }
     try {
+      await PermissionService.instance.ensureStoragePermission();
       final files = await FilePicker.pickFiles(type: FileType.image);
       if (files.isEmpty || !mounted) return;
       final picked = files.first;
       HapticFeedback.mediumImpact();
 
-      if (kIsWeb || picked.path == null) {
-        final bytes = await picked.readAsBytes();
-        final slide = await ref
-            .read(slidesBySubjectProvider(subjectId).notifier)
-            .addWebImageBytes(bytes, fileName: picked.name);
-        if (!mounted) return;
-        setState(() {
-          _lastSnappedWebUrl = slide.imageRelPath;
-          _lastSnappedSlide = slide;
-          _sessionSnapCount += 1;
-        });
-      } else {
+      if (!kIsWeb && picked.path != null) {
         final photoFile = File(picked.path!);
         final slide = await ref
             .read(slidesBySubjectProvider(subjectId).notifier)
@@ -276,6 +313,17 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         if (!mounted) return;
         setState(() {
           _lastSnappedFile = photoFile;
+          _lastSnappedSlide = slide;
+          _sessionSnapCount += 1;
+        });
+      } else {
+        final bytes = await picked.readAsBytes();
+        final slide = await ref
+            .read(slidesBySubjectProvider(subjectId).notifier)
+            .addImportedImageBytes(bytes, fileName: picked.name);
+        if (!mounted) return;
+        setState(() {
+          _lastSnappedWebUrl = kIsWeb ? slide.imageRelPath : null;
           _lastSnappedSlide = slide;
           _sessionSnapCount += 1;
         });
@@ -407,6 +455,30 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     return '$mins:$secs';
   }
 
+  Widget _buildUnstretchedCameraPreview() {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) {
+      return const SizedBox.shrink();
+    }
+    final previewSize = controller.value.previewSize;
+    if (previewSize == null || previewSize.height <= 0 || previewSize.width <= 0) {
+      return CameraPreview(controller);
+    }
+    return ClipRect(
+      child: OverflowBox(
+        alignment: Alignment.center,
+        child: FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: previewSize.height,
+            height: previewSize.width,
+            child: CameraPreview(controller),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final subjects = ref.watch(subjectsProvider).valueOrNull ?? [];
@@ -484,7 +556,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                             _initCamera();
                           },
                           icon: const Icon(Icons.refresh_rounded, size: 18),
-                          label: const Text('Retry Camera'),
+                          label: Text(
+                            _permissionDenied ? 'Allow Camera' : 'Retry Camera',
+                          ),
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.indigo,
                             foregroundColor: Colors.white,
@@ -495,6 +569,24 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                             ),
                           ),
                         ),
+                        if (_permissionDenied)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                PermissionService.instance.openSystemSettings(),
+                            icon: const Icon(Icons.settings_rounded, size: 18),
+                            label: const Text('App Settings'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.35),
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppTheme.pillRadius,
+                                ),
+                              ),
+                            ),
+                          ),
                         OutlinedButton.icon(
                           onPressed: _importPhotoFromFiles,
                           icon: const Icon(Icons.photo_library_rounded, size: 18),
@@ -521,7 +613,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
             Stack(
               fit: StackFit.expand,
               children: [
-                CameraPreview(_controller!),
+                _buildUnstretchedCameraPreview(),
                 if (_framingGrid)
                   IgnorePointer(
                     child: Container(
@@ -802,6 +894,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                   onTap: _importPhotoFromFiles,
                 ),
                 const SizedBox(height: 12),
+                if (_cameras.length > 1) ...[
+                  _GlassCircleButton(
+                    icon: Icons.flip_camera_android_rounded,
+                    onTap: _switchCamera,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _GlassCircleButton(
                   icon: _isRecordingVoice
                       ? Icons.stop_rounded

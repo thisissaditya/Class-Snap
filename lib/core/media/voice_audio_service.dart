@@ -1,10 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:record/record.dart';
 
+import '../permissions/permission_service.dart';
 import '../storage/local_file_service.dart';
 
 /// Shared microphone capture helper for 5-minute study voice notes across
-/// both Chrome Web (MediaRecorder `blob:` audio) and native Android (`.m4a`).
+/// Chrome Web (MediaRecorder `blob:` audio), Android (`.m4a`), and iOS (`.m4a`).
 class VoiceAudioService {
   VoiceAudioService._();
 
@@ -18,10 +19,12 @@ class VoiceAudioService {
     AudioRecorder recorder, {
     required int subjectId,
   }) async {
-    final hasPerm = await recorder.hasPermission();
+    final granted =
+        await PermissionService.instance.ensureMicrophonePermission();
+    final hasPerm = granted || await recorder.hasPermission();
     if (!hasPerm) {
       throw const FormatException(
-        'Microphone permission is required for voice notes.',
+        'Microphone permission is required for voice notes. Allow it in App Settings if blocked.',
       );
     }
 
@@ -43,13 +46,15 @@ class VoiceAudioService {
       return webPendingToken;
     }
 
-    final target = await LocalFileService.instance.createAudioMemoTarget(subjectId);
+    final target =
+        await LocalFileService.instance.createAudioMemoTarget(subjectId);
     await recorder.start(
       const RecordConfig(
         encoder: AudioEncoder.aacLc,
         bitRate: 64000,
         sampleRate: 44100,
         numChannels: 1,
+        iosConfig: IosRecordConfig(),
       ),
       path: target.absPath,
     );

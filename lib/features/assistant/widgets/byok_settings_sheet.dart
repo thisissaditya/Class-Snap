@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/permissions/permissions_sheet.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/assistant_provider.dart';
@@ -140,8 +141,18 @@ class _ByokSettingsSheetState extends ConsumerState<ByokSettingsSheet> {
               Text(
                 kIsWeb
                     ? 'Notes stay in this browser session. Optional BYOK keys stay in memory only (never stored in cookies/localStorage).'
-                    : 'All notes & retrieval stay 100% on your phone. Optional BYOK keys are stored encrypted in Android Keystore.',
+                    : 'All notes & retrieval stay 100% on your phone. Optional BYOK keys are stored encrypted in Android Keystore / iOS Keychain.',
                 style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () {
+                  Navigator.pop(context);
+                  PermissionsSheet.show(context);
+                },
+                icon: const Icon(Icons.verified_user_rounded, size: 17),
+                label: const Text('Manage Camera, Voice, Storage & Alerts'),
               ),
               const SizedBox(height: 14),
               RadioGroup<AiProviderType>(

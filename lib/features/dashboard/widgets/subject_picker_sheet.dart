@@ -49,6 +49,7 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
   final _nameController = TextEditingController();
   int _selectedColorIdx = 0;
   bool _creating = false;
+  String? _createError;
 
   @override
   void dispose() {
@@ -60,22 +61,33 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
     final name = _nameController.text.trim();
     if (name.isEmpty || _creating) return;
 
-    setState(() => _creating = true);
+    setState(() {
+      _creating = true;
+      _createError = null;
+    });
     HapticFeedback.mediumImpact();
 
-    final created = await ref.read(subjectsProvider.notifier).createSubject(
-          name: name,
-          colorHex: AppColors.subjectPaletteHex[_selectedColorIdx],
-        );
+    try {
+      final created = await ref.read(subjectsProvider.notifier).createSubject(
+            name: name,
+            colorHex: AppColors.subjectPaletteHex[_selectedColorIdx],
+          );
 
-    if (!mounted) return;
-    _nameController.clear();
-    setState(() => _creating = false);
+      if (!mounted) return;
+      _nameController.clear();
+      setState(() => _creating = false);
 
-    if (widget.onSubjectSelected != null) {
-      widget.onSubjectSelected!(created);
-    } else {
-      Navigator.of(context).pop(created);
+      if (widget.onSubjectSelected != null) {
+        widget.onSubjectSelected!(created);
+      } else {
+        Navigator.of(context).pop(created);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _createError = 'Could not save subject: $e';
+      });
     }
   }
 
@@ -317,6 +329,28 @@ class _SubjectPickerSheetState extends ConsumerState<SubjectPickerSheet> {
               ),
             ],
           ),
+          if (_createError != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.coral.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+                border: Border.all(
+                  color: AppColors.coral.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Text(
+                _createError!,
+                style: const TextStyle(
+                  color: AppColors.coral,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: List.generate(AppColors.subjectPalette.length, (i) {

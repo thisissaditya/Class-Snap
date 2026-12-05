@@ -7,6 +7,7 @@ import '../../../core/database/models/note_item.dart';
 import '../../../core/database/models/slide_item.dart';
 import '../../../core/database/models/subject.dart';
 import '../../../core/database/models/timetable_slot.dart';
+import '../../../core/permissions/permissions_sheet.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
@@ -489,7 +490,7 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'BYOK API keys stay in Android Keystore and are never exported.',
+                      'BYOK API keys stay in Android Keystore / iOS Keychain and are never exported.',
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
@@ -664,6 +665,49 @@ class _PortabilitySheetState extends ConsumerState<PortabilitySheet> {
                     Expanded(
                       child: Text(
                         'Check App Updates (v${AppUpdateService.currentVersion})',
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleSmall
+                            ?.copyWith(color: primary),
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: muted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
+              onTap: _busy == _BusyAction.none
+                  ? () => PermissionsSheet.show(context)
+                  : null,
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(
+                  color: elev,
+                  borderRadius:
+                      BorderRadius.circular(AppTheme.innerTileRadius),
+                  border: Border.all(color: border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.verified_user_rounded,
+                      size: 18,
+                      color: AppColors.indigo,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Device Permissions (Camera, Mic, Storage, Alerts)',
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context)
                             .textTheme

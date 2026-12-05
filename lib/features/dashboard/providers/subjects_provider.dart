@@ -50,8 +50,7 @@ class SubjectsNotifier extends AsyncNotifier<List<Subject>> {
       state = AsyncData(List<Subject>.from(_webSubjects));
       return;
     }
-    state = const AsyncLoading();
-    state = AsyncData(await _db.getSubjectsWithStats());
+    state = await AsyncValue.guard(_db.getSubjectsWithStats);
   }
 
   void updateWebSlideStats(

@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:class_snap/core/database/db_helper.dart';
 import 'package:class_snap/core/database/models/note_item.dart';
 import 'package:class_snap/core/database/models/timetable_slot.dart';
 import 'package:class_snap/core/storage/local_file_service.dart';
@@ -208,6 +209,19 @@ void main() {
       expect(slot.matchesDateTime(DateTime(2026, 12, 1, 10, 30)), isFalse);
       // 11:20 AM Monday (outside buffer)
       expect(slot.matchesDateTime(DateTime(2026, 11, 30, 11, 20)), isFalse);
+    });
+
+    test('DbHelper search token extraction sanitizes FTS5 and LIKE fallback operators', () {
+      expect(
+        DbHelper.extractSearchTokens('Deadlock* "Banker": OR page_1'),
+        ['Deadlock', 'Banker', 'OR', 'page', '1'],
+      );
+      expect(
+        DbHelper.buildFts5PrefixQuery('Deadlock* "Banker": OR'),
+        'Deadlock* Banker* OR*',
+      );
+      expect(DbHelper.extractSearchTokens('*** "" ::'), isEmpty);
+      expect(DbHelper.buildFts5PrefixQuery('*** "" ::'), isEmpty);
     });
   });
 }

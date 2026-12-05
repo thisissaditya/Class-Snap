@@ -259,8 +259,8 @@ class _AppUpdateSheetState extends State<AppUpdateSheet> {
                     onPressed: () => _openTarget(release.preferredActionUri),
                     icon: const Icon(Icons.download_rounded, size: 18),
                     label: Text(
-                      release.apkDownloadUri != null
-                          ? 'Download APK (${release.tagName})'
+                      release.preferredActionUri != release.releasePageUri
+                          ? 'Download (${release.tagName})'
                           : 'Open GitHub Release',
                     ),
                   )

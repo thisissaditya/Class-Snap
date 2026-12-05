@@ -8,6 +8,7 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../../../core/database/models/note_item.dart';
 import '../../../core/database/models/slide_item.dart';
 import '../../../core/database/models/subject.dart';
+import '../../../core/permissions/permission_service.dart';
 import '../../../core/storage/local_file_service.dart';
 
 /// Generates structured offline `.pdf` study packets from a subject's
@@ -432,7 +433,8 @@ class PdfExportService {
     required String fileName,
     required String mimeType,
     String? dialogTitle,
-  }) {
+  }) async {
+    await PermissionService.instance.ensureStoragePermission();
     return FilePicker.saveFile(
       fileName: fileName,
       bytes: bytes,

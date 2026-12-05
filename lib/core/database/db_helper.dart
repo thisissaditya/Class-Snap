@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../../features/assistant/services/rag_engine.dart';
@@ -6,11 +7,12 @@ import 'models/slide_item.dart';
 import 'models/subject.dart';
 import 'models/timetable_slot.dart';
 
-/// Singleton SQLite + FTS5 database helper for Class Snap.
+/// Singleton SQLite + FTS5/Indexed-Fallback database helper for Class Snap.
 ///
-/// Enforces `PRAGMA foreign_keys = ON` on every open, maintains FTS5 sync
-/// triggers for offline full-text search, and provides atomic batch transactions
-/// for drag-and-drop slide reordering and chunked RAG retrieval.
+/// Enforces `PRAGMA foreign_keys = ON` on every open, automatically uses SQLite
+/// FTS5 where available (iOS & FTS5-enabled Android builds) while seamlessly
+/// falling back to indexed SQLite tables + tokenized `LIKE` search on Android
+/// devices whose system SQLite lacks the `fts5` module.
 class DbHelper {
   DbHelper._();
   static final DbHelper instance = DbHelper._();
@@ -19,11 +21,41 @@ class DbHelper {
   static const _dbVersion = 2;
 
   Database? _db;
+  Future<Database>? _opening;
+  bool _fts5Supported = false;
+
+  @visibleForTesting
+  bool get isFts5Enabled => _fts5Supported;
+
+  /// Extracts safe alphanumeric search tokens for both FTS5 and LIKE fallback.
+  static List<String> extractSearchTokens(String rawQuery) {
+    return RegExp(r'[a-zA-Z0-9]+')
+        .allMatches(rawQuery.trim())
+        .map((m) => m.group(0)!)
+        .where((t) => t.isNotEmpty)
+        .toList();
+  }
+
+  /// Sanitizes user queries into a safe FTS5 prefix expression so operators
+  /// (`*`, `"`, `:`, `OR`) never crash SQLite.
+  static String buildFts5PrefixQuery(String rawQuery) {
+    final tokens = extractSearchTokens(rawQuery);
+    if (tokens.isEmpty) return '';
+    return tokens.map((t) => '$t*').join(' ');
+  }
 
   Future<Database> get database async {
-    if (_db != null) return _db!;
-    _db = await _open();
-    return _db!;
+    if (_db != null && _db!.isOpen) return _db!;
+    if (_opening != null) return _opening!;
+    final future = _open();
+    _opening = future;
+    try {
+      final db = await future;
+      _db = db;
+      return db;
+    } finally {
+      _opening = null;
+    }
   }
 
   Future<Database> _open() async {
@@ -37,87 +69,69 @@ class DbHelper {
         await db.execute('PRAGMA foreign_keys = ON;');
       },
       onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE subjects (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            color_hex TEXT NOT NULL,
-            icon_key TEXT DEFAULT 'book',
-            created_at INTEGER NOT NULL
-          );
-        ''');
-
-        await db.execute('''
-          CREATE TABLE timetable (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subject_id INTEGER NOT NULL,
-            day_of_week INTEGER NOT NULL,
-            start_minutes INTEGER NOT NULL,
-            end_minutes INTEGER NOT NULL,
-            FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
-          );
-        ''');
-
-        await db.execute('''
-          CREATE TABLE slides (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subject_id INTEGER NOT NULL,
-            topic_label TEXT DEFAULT '',
-            image_rel_path TEXT NOT NULL,
-            sort_order INTEGER NOT NULL,
-            ocr_text TEXT DEFAULT '',
-            ocr_status INTEGER DEFAULT 0,
-            revision_status INTEGER DEFAULT 0,
-            note_text TEXT DEFAULT '',
-            audio_rel_path TEXT,
-            captured_at INTEGER NOT NULL,
-            FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
-          );
-        ''');
-
-        // Instant Offline Full-Text Search (FTS5)
-        await db.execute('''
-          CREATE VIRTUAL TABLE fts_slides USING fts5(
-            slide_id UNINDEXED,
-            topic_label,
-            ocr_text,
-            note_text
-          );
-        ''');
-
-        // Keep fts_slides automatically synchronized with slides
-        await db.execute('''
-          CREATE TRIGGER trg_slides_ai AFTER INSERT ON slides BEGIN
-            INSERT INTO fts_slides(slide_id, topic_label, ocr_text, note_text)
-            VALUES (new.id, new.topic_label, new.ocr_text, new.note_text);
-          END;
-        ''');
-
-        await db.execute('''
-          CREATE TRIGGER trg_slides_au AFTER UPDATE OF topic_label, ocr_text, note_text ON slides BEGIN
-            DELETE FROM fts_slides WHERE slide_id = old.id;
-            INSERT INTO fts_slides(slide_id, topic_label, ocr_text, note_text)
-            VALUES (new.id, new.topic_label, new.ocr_text, new.note_text);
-          END;
-        ''');
-
-        await db.execute('''
-          CREATE TRIGGER trg_slides_ad AFTER DELETE ON slides BEGIN
-            DELETE FROM fts_slides WHERE slide_id = old.id;
-          END;
-        ''');
-
-        await _createAssistantTables(db);
+        await _createCoreTables(db);
+        await _createAssistantCoreTables(db);
+        await _ensureSearchObjects(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
-          await _createAssistantTables(db);
+          await _createAssistantCoreTables(db);
         }
+        await _ensureSearchObjects(db);
+      },
+      onOpen: (db) async {
+        await _createCoreTables(db);
+        await _createAssistantCoreTables(db);
+        await _ensureSearchObjects(db);
       },
     );
   }
 
-  Future<void> _createAssistantTables(Database db) async {
+  Future<void> _createCoreTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS subjects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        color_hex TEXT NOT NULL,
+        icon_key TEXT DEFAULT 'book',
+        created_at INTEGER NOT NULL
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS timetable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        subject_id INTEGER NOT NULL,
+        day_of_week INTEGER NOT NULL,
+        start_minutes INTEGER NOT NULL,
+        end_minutes INTEGER NOT NULL,
+        FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS slides (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        subject_id INTEGER NOT NULL,
+        topic_label TEXT DEFAULT '',
+        image_rel_path TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        ocr_text TEXT DEFAULT '',
+        ocr_status INTEGER DEFAULT 0,
+        revision_status INTEGER DEFAULT 0,
+        note_text TEXT DEFAULT '',
+        audio_rel_path TEXT,
+        captured_at INTEGER NOT NULL,
+        FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
+      );
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_slides_subject ON slides(subject_id, sort_order);',
+    );
+  }
+
+  Future<void> _createAssistantCoreTables(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS notes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -145,26 +159,12 @@ class DbHelper {
       );
     ''');
 
-    await db.execute('''
-      CREATE VIRTUAL TABLE IF NOT EXISTS fts_note_chunks USING fts5(
-        chunk_id UNINDEXED,
-        subject_id UNINDEXED,
-        content
-      );
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER IF NOT EXISTS trg_chunks_ai AFTER INSERT ON note_chunks BEGIN
-        INSERT INTO fts_note_chunks(chunk_id, subject_id, content)
-        VALUES (new.id, new.subject_id, new.content);
-      END;
-    ''');
-
-    await db.execute('''
-      CREATE TRIGGER IF NOT EXISTS trg_chunks_ad AFTER DELETE ON note_chunks BEGIN
-        DELETE FROM fts_note_chunks WHERE chunk_id = old.id;
-      END;
-    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_notes_subject ON notes(subject_id, updated_at);',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_chunks_subject ON note_chunks(subject_id, note_id);',
+    );
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS chat_messages (
@@ -178,6 +178,154 @@ class DbHelper {
         FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
       );
     ''');
+  }
+
+  /// Initializes FTS5 virtual tables when supported by the platform SQLite
+  /// build, or standard SQLite index tables when FTS5 is absent (common on
+  /// Android OEM builds). Never throws on missing `fts5`.
+  Future<void> _ensureSearchObjects(Database db) async {
+    final existingRows = await db.rawQuery(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('fts_slides', 'fts_note_chunks')",
+    );
+    final existingSql = <String, String>{
+      for (final row in existingRows)
+        if (row['name'] is String)
+          row['name'] as String: ((row['sql'] as String?) ?? '').toLowerCase(),
+    };
+
+    var slidesSearchReady = existingSql.containsKey('fts_slides');
+    var chunksSearchReady = existingSql.containsKey('fts_note_chunks');
+
+    if (slidesSearchReady && existingSql['fts_slides']!.contains('fts5')) {
+      try {
+        await db.rawQuery('SELECT slide_id FROM fts_slides LIMIT 1;');
+        if (chunksSearchReady) {
+          await db.rawQuery('SELECT chunk_id FROM fts_note_chunks LIMIT 1;');
+        }
+        _fts5Supported = true;
+      } catch (_) {
+        await _dropSearchObjects(db);
+        slidesSearchReady = false;
+        chunksSearchReady = false;
+        _fts5Supported = false;
+      }
+    } else if (slidesSearchReady) {
+      _fts5Supported = false;
+    }
+
+    if (!slidesSearchReady || !chunksSearchReady) {
+      // Probe FTS5 support cleanly before committing to either FTS5 or standard tables.
+      var canUseFts5 = true;
+      try {
+        if (!slidesSearchReady) {
+          await db.execute('''
+            CREATE VIRTUAL TABLE fts_slides USING fts5(
+              slide_id UNINDEXED,
+              topic_label,
+              ocr_text,
+              note_text
+            );
+          ''');
+        }
+        if (!chunksSearchReady) {
+          await db.execute('''
+            CREATE VIRTUAL TABLE fts_note_chunks USING fts5(
+              chunk_id UNINDEXED,
+              subject_id UNINDEXED,
+              content
+            );
+          ''');
+        }
+      } catch (_) {
+        canUseFts5 = false;
+        await _dropSearchObjects(db);
+      }
+
+      if (!canUseFts5) {
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS fts_slides (
+            slide_id INTEGER PRIMARY KEY,
+            topic_label TEXT DEFAULT '',
+            ocr_text TEXT DEFAULT '',
+            note_text TEXT DEFAULT ''
+          );
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS fts_note_chunks (
+            chunk_id INTEGER PRIMARY KEY,
+            subject_id INTEGER,
+            content TEXT DEFAULT ''
+          );
+        ''');
+      }
+      _fts5Supported = canUseFts5;
+    }
+
+    // Ensure sync triggers exist (syntax works identically on both FTS5 and standard tables).
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_slides_ai AFTER INSERT ON slides BEGIN
+        DELETE FROM fts_slides WHERE slide_id = new.id;
+        INSERT INTO fts_slides(slide_id, topic_label, ocr_text, note_text)
+        VALUES (new.id, new.topic_label, new.ocr_text, new.note_text);
+      END;
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_slides_au AFTER UPDATE OF topic_label, ocr_text, note_text ON slides BEGIN
+        DELETE FROM fts_slides WHERE slide_id = old.id;
+        INSERT INTO fts_slides(slide_id, topic_label, ocr_text, note_text)
+        VALUES (new.id, new.topic_label, new.ocr_text, new.note_text);
+      END;
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_slides_ad AFTER DELETE ON slides BEGIN
+        DELETE FROM fts_slides WHERE slide_id = old.id;
+      END;
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_chunks_ai AFTER INSERT ON note_chunks BEGIN
+        DELETE FROM fts_note_chunks WHERE chunk_id = new.id;
+        INSERT INTO fts_note_chunks(chunk_id, subject_id, content)
+        VALUES (new.id, new.subject_id, new.content);
+      END;
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_chunks_ad AFTER DELETE ON note_chunks BEGIN
+        DELETE FROM fts_note_chunks WHERE chunk_id = old.id;
+      END;
+    ''');
+
+    // Backfill search index if core tables already contain rows after recovery/upgrade.
+    if (!slidesSearchReady) {
+      await db.execute('''
+        INSERT INTO fts_slides(slide_id, topic_label, ocr_text, note_text)
+        SELECT id, topic_label, ocr_text, note_text FROM slides;
+      ''');
+    }
+    if (!chunksSearchReady) {
+      await db.execute('''
+        INSERT INTO fts_note_chunks(chunk_id, subject_id, content)
+        SELECT id, subject_id, content FROM note_chunks;
+      ''');
+    }
+  }
+
+  Future<void> _dropSearchObjects(Database db) async {
+    for (final trg in const [
+      'trg_slides_ai',
+      'trg_slides_au',
+      'trg_slides_ad',
+      'trg_chunks_ai',
+      'trg_chunks_ad',
+    ]) {
+      try {
+        await db.execute('DROP TRIGGER IF EXISTS $trg;');
+      } catch (_) {}
+    }
+    for (final tbl in const ['fts_slides', 'fts_note_chunks']) {
+      try {
+        await db.execute('DROP TABLE IF EXISTS $tbl;');
+      } catch (_) {}
+    }
   }
 
   // ── Subject CRUD ───────────────────────────────────────────────────────────
@@ -487,42 +635,84 @@ class DbHelper {
     );
   }
 
-  /// Safe FTS5 prefix search across `topic_label`, `ocr_text`, and `note_text`.
-  /// Sanitizes user queries so FTS5 operators (`*`, `"`, `:`, `OR`) never crash.
+  /// Safe FTS5 prefix search (with automatic indexed-LIKE fallback when the
+  /// device's SQLite lacks FTS5) across `topic_label`, `ocr_text`, `note_text`.
   Future<List<SlideItem>> searchSlidesFts(
     String rawQuery, {
     int? subjectId,
   }) async {
-    final tokens = RegExp(r'[a-zA-Z0-9]+')
-        .allMatches(rawQuery.trim())
-        .map((m) => '${m.group(0)!}*')
-        .toList();
+    final tokens = extractSearchTokens(rawQuery).take(8).toList();
     if (tokens.isEmpty) return const [];
 
-    final ftsMatch = tokens.join(' ');
     final db = await database;
+    if (_fts5Supported) {
+      final ftsMatch = tokens.map((t) => '$t*').join(' ');
+      final sql = subjectId == null
+          ? '''
+            SELECT s.*
+            FROM slides s
+            INNER JOIN fts_slides f ON f.slide_id = s.id
+            WHERE fts_slides MATCH ?
+            ORDER BY rank, s.sort_order ASC
+            LIMIT 50;
+            '''
+          : '''
+            SELECT s.*
+            FROM slides s
+            INNER JOIN fts_slides f ON f.slide_id = s.id
+            WHERE fts_slides MATCH ? AND s.subject_id = ?
+            ORDER BY rank, s.sort_order ASC
+            LIMIT 50;
+            ''';
+      try {
+        final rows = await db.rawQuery(
+          sql,
+          subjectId == null ? [ftsMatch] : [ftsMatch, subjectId],
+        );
+        return rows.map(SlideItem.fromMap).toList();
+      } catch (_) {
+        // Fall through cleanly to SQLite LIKE search if FTS5 query fails.
+      }
+    }
 
-    final sql = subjectId == null
-        ? '''
-          SELECT s.*
-          FROM slides s
-          INNER JOIN fts_slides f ON f.slide_id = s.id
-          WHERE fts_slides MATCH ?
-          ORDER BY rank, s.sort_order ASC
-          LIMIT 50;
-          '''
-        : '''
-          SELECT s.*
-          FROM slides s
-          INNER JOIN fts_slides f ON f.slide_id = s.id
-          WHERE fts_slides MATCH ? AND s.subject_id = ?
-          ORDER BY rank, s.sort_order ASC
-          LIMIT 50;
-          ''';
+    return _searchSlidesLike(db, tokens, subjectId: subjectId);
+  }
 
+  Future<List<SlideItem>> _searchSlidesLike(
+    Database db,
+    List<String> tokens, {
+    int? subjectId,
+  }) async {
+    final conditions = <String>[];
+    final args = <Object?>[];
+
+    if (subjectId != null) {
+      conditions.add('subject_id = ?');
+      args.add(subjectId);
+    }
+
+    for (final rawToken in tokens) {
+      final lower = rawToken.toLowerCase();
+      final pattern = '%$lower%';
+      conditions.add(
+        '(LOWER(topic_label) LIKE ? OR LOWER(ocr_text) LIKE ? OR LOWER(note_text) LIKE ?)',
+      );
+      args.addAll([pattern, pattern, pattern]);
+    }
+
+    final firstPattern = '%${tokens.first.toLowerCase()}%';
     final rows = await db.rawQuery(
-      sql,
-      subjectId == null ? [ftsMatch] : [ftsMatch, subjectId],
+      '''
+      SELECT *
+      FROM slides
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY
+        CASE WHEN LOWER(topic_label) LIKE ? THEN 0 ELSE 1 END,
+        sort_order ASC,
+        id ASC
+      LIMIT 50;
+      ''',
+      [...args, firstPattern],
     );
     return rows.map(SlideItem.fromMap).toList();
   }

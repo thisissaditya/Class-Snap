@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/database/db_helper.dart';
+import '../../../core/permissions/permission_service.dart';
 import '../../../core/storage/local_file_service.dart';
 import 'pdf_export_service.dart';
 
@@ -606,13 +607,17 @@ class ZipBackupService {
   static Future<DecodedBackupPackage?> pickAndRestoreVaultZip({
     Future<void> Function(DecodedBackupPackage pkg)? onWebPreviewRestore,
   }) async {
+    await PermissionService.instance.ensureStoragePermission();
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['zip'],
     );
     if (files.isEmpty) return null;
 
-    final zipBytes = await files.first.readAsBytes();
+    final picked = files.first;
+    final zipBytes = (!kIsWeb && picked.path != null)
+        ? await File(picked.path!).readAsBytes()
+        : await picked.readAsBytes();
     final package = decodeAndValidateBackupZip(zipBytes);
 
     if (kIsWeb) {

@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -6,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/database/models/note_item.dart';
 import '../../core/database/models/slide_item.dart';
 import '../../core/database/models/subject.dart';
+import '../../core/permissions/permission_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_states.dart';
@@ -33,6 +38,43 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
   RevisionStatus? _filterStatus;
   bool _gridMode = false;
   bool _exportingPdf = false;
+  bool _importingPhoto = false;
+
+  Future<void> _importSlidePhoto() async {
+    if (_importingPhoto) return;
+    setState(() => _importingPhoto = true);
+    HapticFeedback.selectionClick();
+    try {
+      await PermissionService.instance.ensureStoragePermission();
+      final picked = await FilePicker.pickFiles(type: FileType.image);
+      if (picked.isEmpty || !mounted) return;
+      final file = picked.first;
+      if (!kIsWeb && file.path != null) {
+        await ref
+            .read(slidesBySubjectProvider(widget.subjectId).notifier)
+            .addCapturedSlide(File(file.path!));
+      } else {
+        final bytes = await file.readAsBytes();
+        await ref
+            .read(slidesBySubjectProvider(widget.subjectId).notifier)
+            .addImportedImageBytes(bytes, fileName: file.name);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Added "${file.name}" to subject vault.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not import image: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _importingPhoto = false);
+    }
+  }
 
   Future<void> _exportSubjectPdf(
     Subject? subject,
@@ -318,6 +360,55 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                                     : '· Drag handle to customize study order',
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SpringTactile(
+                              onTap: _importingPhoto ? null : _importSlidePhoto,
+                              focusBorderRadius: AppTheme.pillRadius,
+                              semanticLabel: 'Import Slide Photo',
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.14),
+                                  borderRadius:
+                                      BorderRadius.circular(AppTheme.pillRadius),
+                                  border: Border.all(
+                                    color: accent.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_importingPhoto)
+                                      SizedBox(
+                                        width: 12,
+                                        height: 12,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: accent,
+                                        ),
+                                      )
+                                    else
+                                      Icon(
+                                        Icons.add_photo_alternate_rounded,
+                                        size: 14,
+                                        color: accent,
+                                      ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Import',
+                                      style: TextStyle(
+                                        color: accent,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],

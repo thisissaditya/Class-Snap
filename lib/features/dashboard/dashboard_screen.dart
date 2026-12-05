@@ -5,6 +5,8 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:go_router/go_router.dart';
 import '../../app.dart';
 import '../../core/database/models/subject.dart';
+import '../../core/permissions/permission_service.dart';
+import '../../core/permissions/permissions_sheet.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_states.dart';
@@ -36,7 +38,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdatesQuietly());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runPostFrameSetup());
+  }
+
+  Future<void> _runPostFrameSetup() async {
+    final bindingName = WidgetsBinding.instance.runtimeType.toString();
+    if (bindingName.contains('Test')) return;
+
+    final prompted =
+        await PermissionService.instance.hasCompletedInitialPrompt();
+    if (!prompted && mounted) {
+      await PermissionsSheet.show(context, isFirstLaunchPrompt: true);
+    }
+    if (mounted) {
+      await _checkUpdatesQuietly();
+    }
   }
 
   Future<void> _checkUpdatesQuietly() async {
@@ -289,6 +305,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                                 initialSubjectId:
                                                     activeSubject.id,
                                               ),
+                                              onOpenPermissions: () =>
+                                                  PermissionsSheet.show(context),
                                             ),
                                           ],
                                         ),
@@ -372,16 +390,38 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                           onAction: () =>
                                               SubjectPickerSheet.show(context),
                                         ),
-                                        TextButton.icon(
-                                          onPressed: () =>
-                                              PortabilitySheet.show(context),
-                                          icon: const Icon(
-                                            Icons.unarchive_rounded,
-                                            size: 17,
-                                          ),
-                                          label: const Text(
-                                            'Restore Backup (.zip)',
-                                          ),
+                                        Wrap(
+                                          alignment: WrapAlignment.center,
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          children: [
+                                            TextButton.icon(
+                                              onPressed: () =>
+                                                  PortabilitySheet.show(
+                                                context,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.unarchive_rounded,
+                                                size: 17,
+                                              ),
+                                              label: const Text(
+                                                'Restore Backup (.zip)',
+                                              ),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed: () =>
+                                                  PermissionsSheet.show(
+                                                context,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.verified_user_rounded,
+                                                size: 17,
+                                              ),
+                                              label: const Text(
+                                                'Permissions',
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),
@@ -600,6 +640,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     context,
                     initialSubjectId: activeSubject?.id,
                   ),
+                  onOpenPermissions: () => PermissionsSheet.show(context),
                   onOpenUpdates: () => AppUpdateSheet.show(context),
                   onToggleTheme: () {
                     HapticFeedback.selectionClick();
@@ -735,6 +776,7 @@ class _DesktopNavigationRail extends StatelessWidget {
     required this.onNewSubject,
     required this.onOpenByok,
     required this.onOpenPortability,
+    required this.onOpenPermissions,
     required this.onOpenUpdates,
     required this.onToggleTheme,
   });
@@ -752,6 +794,7 @@ class _DesktopNavigationRail extends StatelessWidget {
   final VoidCallback onNewSubject;
   final VoidCallback onOpenByok;
   final VoidCallback onOpenPortability;
+  final VoidCallback onOpenPermissions;
   final VoidCallback onOpenUpdates;
   final VoidCallback onToggleTheme;
 
@@ -859,12 +902,12 @@ class _DesktopNavigationRail extends StatelessWidget {
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // Quick Workspace Actions
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Column(
+          // Scrollable Workspace Actions & Subject Navigator (prevents short-viewport overflow)
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 _RailActionTile(
                   icon: Icons.auto_awesome_rounded,
@@ -872,97 +915,91 @@ class _DesktopNavigationRail extends StatelessWidget {
                   accent: AppColors.cyan,
                   onTap: onOpenAssistant,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 _RailActionTile(
                   icon: Icons.search_rounded,
                   label: 'FTS5 Vault Search',
                   accent: AppColors.indigo,
                   onTap: onOpenSearch,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 _RailActionTile(
                   icon: Icons.psychology_rounded,
                   label: 'Exam Revision Mode',
                   accent: AppColors.mint,
                   onTap: onOpenRevision,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 _RailActionTile(
                   icon: Icons.calendar_today_rounded,
                   label: 'Weekly Timetable',
                   accent: AppColors.amber,
                   onTap: onOpenTimetable,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 _RailActionTile(
                   icon: Icons.key_rounded,
                   label: 'AI & Privacy (BYOK)',
                   accent: AppColors.indigo,
                   onTap: onOpenByok,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 _RailActionTile(
                   icon: Icons.inventory_2_rounded,
                   label: 'Backup & PDF Export',
                   accent: AppColors.mint,
                   onTap: onOpenPortability,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
+                _RailActionTile(
+                  icon: Icons.verified_user_rounded,
+                  label: 'Device Permissions',
+                  accent: AppColors.amber,
+                  onTap: onOpenPermissions,
+                ),
+                const SizedBox(height: 3),
                 _RailActionTile(
                   icon: Icons.system_update_rounded,
                   label: 'App Updates · v${AppUpdateService.currentVersion}',
                   accent: AppColors.cyan,
                   onTap: onOpenUpdates,
                 ),
-              ],
-            ),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 14, 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'SUBJECT FOLDERS',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        letterSpacing: 0.9,
-                        fontWeight: FontWeight.w700,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 16, 4, 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'SUBJECT FOLDERS',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              letterSpacing: 0.9,
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
-                ),
-                SpringTactile(
-                  onTap: onNewSubject,
-                  focusBorderRadius: 8,
-                  child: const Padding(
-                    padding: EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.add_rounded,
-                      size: 18,
-                      color: AppColors.indigo,
-                    ),
+                      SpringTactile(
+                        onTap: onNewSubject,
+                        focusBorderRadius: 8,
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.add_rounded,
+                            size: 18,
+                            color: AppColors.indigo,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                for (final s in subjects)
+                  _RailSubjectRow(
+                    subject: s,
+                    accent: AppColors.fromHex(s.colorHex),
+                    active: s.id == activeSubject?.id,
+                    onTap: () => onSelectSubject(s),
+                    onOpen: () => onOpenFolder(s),
+                  ),
               ],
-            ),
-          ),
-
-          // Scrollable Subject Navigator
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              itemCount: subjects.length,
-              itemBuilder: (context, idx) {
-                final s = subjects[idx];
-                final active = s.id == activeSubject?.id;
-                final accent = AppColors.fromHex(s.colorHex);
-                return _RailSubjectRow(
-                  subject: s,
-                  accent: accent,
-                  active: active,
-                  onTap: () => onSelectSubject(s),
-                  onOpen: () => onOpenFolder(s),
-                );
-              },
             ),
           ),
 
@@ -1288,58 +1325,67 @@ class _MobileHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 410;
+    final btnSize = compact ? 36.0 : 42.0;
+    final gap = compact ? 6.0 : 8.0;
+
     return Row(
       children: [
         Container(
-          width: 40,
-          height: 40,
+          width: compact ? 34 : 38,
+          height: compact ? 34 : 38,
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [AppColors.indigo, AppColors.cyan],
             ),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(11),
           ),
           child: const Icon(
             Icons.auto_stories_rounded,
             color: Colors.white,
-            size: 20,
+            size: 19,
           ),
         ),
-        const SizedBox(width: 12),
+        SizedBox(width: compact ? 9 : 12),
         Expanded(
           child: Text(
             'Class Snap',
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context)
-                .textTheme
-                .displayMedium
-                ?.copyWith(color: iconColor, fontSize: 24),
+            style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                  color: iconColor,
+                  fontSize: compact ? 19 : 22,
+                ),
           ),
         ),
         _HeaderIconButton(
           icon: Icons.search_rounded,
-          tooltip: 'Instant FTS5 Search',
+          tooltip: 'Instant Search',
+          size: btnSize,
           onTap: onOpenSearch,
         ),
-        const SizedBox(width: 8),
+        SizedBox(width: gap),
         _HeaderIconButton(
           icon: Icons.calendar_today_rounded,
           tooltip: 'Weekly Timetable Auto-Matcher',
+          size: btnSize,
           onTap: onOpenTimetable,
         ),
-        const SizedBox(width: 8),
+        SizedBox(width: gap),
         _HeaderIconButton(
           icon: isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
           tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+          size: btnSize,
           animatedKey: ValueKey(isDark),
           onTap: onToggleTheme,
         ),
-        const SizedBox(width: 8),
+        SizedBox(width: gap),
         _HeaderIconButton(
           icon: Icons.key_rounded,
           tooltip: 'AI & Privacy (₹0 BYOK)',
+          size: btnSize,
           onTap: onOpenByok,
         ),
       ],
@@ -1654,6 +1700,7 @@ class _CompactVaultStrip extends StatelessWidget {
     required this.overallPercent,
     required this.onOpenTimetable,
     required this.onOpenPortability,
+    required this.onOpenPermissions,
   });
 
   final int subjectCount;
@@ -1661,6 +1708,7 @@ class _CompactVaultStrip extends StatelessWidget {
   final int overallPercent;
   final VoidCallback onOpenTimetable;
   final VoidCallback onOpenPortability;
+  final VoidCallback onOpenPermissions;
 
   @override
   Widget build(BuildContext context) {
@@ -1669,63 +1717,90 @@ class _CompactVaultStrip extends StatelessWidget {
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
 
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: surface,
         borderRadius: BorderRadius.circular(AppTheme.innerTileRadius),
         border: Border.all(color: border),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          Flexible(
-            child: Text(
-              '$subjectCount subjects · $totalSlides slides · $overallPercent% mastered',
-              overflow: TextOverflow.ellipsis,
-              style:
-                  AppTypography.tabular(Theme.of(context).textTheme.bodySmall),
-            ),
+          Text(
+            '$subjectCount subjects · $totalSlides slides · $overallPercent% mastered',
+            style:
+                AppTypography.tabular(Theme.of(context).textTheme.bodySmall),
           ),
-          const SizedBox(width: 8),
-          SpringTactile(
-            onTap: onOpenPortability,
-            focusBorderRadius: AppTheme.pillRadius,
-            semanticLabel: 'Backup Vault & Export PDF',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppColors.mint.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-              ),
-              child: const Text(
-                'Backup',
-                style: TextStyle(
-                  color: AppColors.mint,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              SpringTactile(
+                onTap: onOpenPortability,
+                focusBorderRadius: AppTheme.pillRadius,
+                semanticLabel: 'Backup Vault & Export PDF',
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.mint.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                  ),
+                  child: const Text(
+                    'Backup',
+                    style: TextStyle(
+                      color: AppColors.mint,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          SpringTactile(
-            onTap: onOpenTimetable,
-            focusBorderRadius: AppTheme.pillRadius,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppColors.amber.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(AppTheme.pillRadius),
-              ),
-              child: const Text(
-                'Timetable',
-                style: TextStyle(
-                  color: AppColors.amber,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+              SpringTactile(
+                onTap: onOpenTimetable,
+                focusBorderRadius: AppTheme.pillRadius,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.amber.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                  ),
+                  child: const Text(
+                    'Timetable',
+                    style: TextStyle(
+                      color: AppColors.amber,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
-            ),
+              SpringTactile(
+                onTap: onOpenPermissions,
+                focusBorderRadius: AppTheme.pillRadius,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.indigo.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+                  ),
+                  child: const Text(
+                    'Access',
+                    style: TextStyle(
+                      color: AppColors.indigo,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1739,12 +1814,14 @@ class _HeaderIconButton extends StatefulWidget {
     required this.tooltip,
     required this.onTap,
     this.animatedKey,
+    this.size = 42,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
   final Key? animatedKey;
+  final double size;
 
   @override
   State<_HeaderIconButton> createState() => _HeaderIconButtonState();
@@ -1771,8 +1848,8 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
         message: widget.tooltip,
         child: AnimatedContainer(
           duration: AppMotion.hoverTransition,
-          width: 44,
-          height: 44,
+          width: widget.size,
+          height: widget.size,
           decoration: BoxDecoration(
             color: isDark
                 ? (_hovered

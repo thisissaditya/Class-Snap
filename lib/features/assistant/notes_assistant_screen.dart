@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -6,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/database/models/note_item.dart';
 import '../../../core/database/models/subject.dart';
+import '../../../core/permissions/permission_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_states.dart';
@@ -96,6 +100,8 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen> {
     final isPdf = existing?.sourceType == NoteSourceType.pdf;
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final contentCtrl = TextEditingController(text: existing?.content ?? '');
+    var saving = false;
+    String? saveError;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -105,107 +111,152 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen> {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
         final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
         final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-        return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: Container(
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border.all(color: border),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isPdf
-                        ? 'Extracted PDF Text'
-                        : isEditing
-                            ? 'Edit Course Note'
-                            : 'New Course Note',
-                    style: Theme.of(ctx).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    isPdf
-                        ? 'Page-indexed locally (${existing!.pageCount} page(s)).'
-                        : 'Automatically chunked & indexed locally for instant Q&A.',
-                    style: Theme.of(ctx).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: titleCtrl,
-                    readOnly: isPdf,
-                    decoration: InputDecoration(
-                      labelText: 'Note Title',
-                      hintText: 'e.g. Unit 2 — Deadlock Prevention',
-                      border: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppTheme.innerTileRadius),
+        return StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+            child: Container(
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border.all(color: border),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isPdf
+                          ? 'Extracted PDF Text'
+                          : isEditing
+                              ? 'Edit Course Note'
+                              : 'New Course Note',
+                      style: Theme.of(ctx).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isPdf
+                          ? 'Page-indexed locally (${existing!.pageCount} page(s)).'
+                          : 'Automatically chunked & indexed locally for instant Q&A.',
+                      style: Theme.of(ctx).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: titleCtrl,
+                      readOnly: isPdf,
+                      decoration: InputDecoration(
+                        labelText: 'Note Title',
+                        hintText: 'e.g. Unit 2 — Deadlock Prevention',
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.innerTileRadius),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: contentCtrl,
-                    readOnly: isPdf,
-                    minLines: 4,
-                    maxLines: 10,
-                    decoration: InputDecoration(
-                      labelText: 'Content',
-                      hintText:
-                          'Paste or type lecture points, formulas, definitions...',
-                      alignLabelWithHint: true,
-                      border: OutlineInputBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppTheme.innerTileRadius),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: contentCtrl,
+                      readOnly: isPdf,
+                      minLines: 4,
+                      maxLines: 10,
+                      decoration: InputDecoration(
+                        labelText: 'Content',
+                        hintText:
+                            'Paste or type lecture points, formulas, definitions...',
+                        alignLabelWithHint: true,
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.innerTileRadius),
+                        ),
                       ),
                     ),
-                  ),
-                  if (!isPdf) ...[
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.indigo,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.pillRadius),
+                    if (!isPdf) ...[
+                      if (saveError != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          saveError!,
+                          style: const TextStyle(
+                            color: AppColors.coral,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        onPressed: () async {
-                          if (contentCtrl.text.trim().isEmpty) return;
-                          final notifier = ref.read(
-                            notesBySubjectProvider(widget.subjectId).notifier,
-                          );
-                          if (isEditing) {
-                            await notifier.updateTextNote(
-                              existing,
-                              title: titleCtrl.text,
-                              content: contentCtrl.text,
-                            );
-                          } else {
-                            await notifier.addTextNote(
-                              title: titleCtrl.text,
-                              content: contentCtrl.text,
-                            );
-                          }
-                          if (ctx.mounted) Navigator.pop(ctx);
-                        },
-                        child: Text(
-                          isEditing
-                              ? 'Update & Re-Index Note'
-                              : 'Save & Index Note',
+                      ],
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.indigo,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.pillRadius),
+                            ),
+                          ),
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  if (contentCtrl.text.trim().isEmpty) {
+                                    setModalState(
+                                      () => saveError =
+                                          'Enter study content before saving.',
+                                    );
+                                    return;
+                                  }
+                                  setModalState(() {
+                                    saving = true;
+                                    saveError = null;
+                                  });
+                                  try {
+                                    final notifier = ref.read(
+                                      notesBySubjectProvider(widget.subjectId)
+                                          .notifier,
+                                    );
+                                    if (isEditing) {
+                                      await notifier.updateTextNote(
+                                        existing,
+                                        title: titleCtrl.text,
+                                        content: contentCtrl.text,
+                                      );
+                                    } else {
+                                      await notifier.addTextNote(
+                                        title: titleCtrl.text,
+                                        content: contentCtrl.text,
+                                      );
+                                    }
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                  } catch (e) {
+                                    if (ctx.mounted) {
+                                      setModalState(() {
+                                        saving = false;
+                                        saveError = 'Could not save note: $e';
+                                      });
+                                    }
+                                  }
+                                },
+                          child: saving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(
+                                  isEditing
+                                      ? 'Update & Re-Index Note'
+                                      : 'Save & Index Note',
+                                ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -222,6 +273,7 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen> {
     setState(() => _importingPdf = true);
 
     try {
+      await PermissionService.instance.ensureStoragePermission();
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['pdf'],
@@ -229,7 +281,9 @@ class _NotesAssistantScreenState extends ConsumerState<NotesAssistantScreen> {
       if (files.isEmpty) return;
 
       final file = files.first;
-      final bytes = await file.readAsBytes();
+      final bytes = (!kIsWeb && file.path != null)
+          ? await File(file.path!).readAsBytes()
+          : await file.readAsBytes();
 
       await ref
           .read(notesBySubjectProvider(widget.subjectId).notifier)
